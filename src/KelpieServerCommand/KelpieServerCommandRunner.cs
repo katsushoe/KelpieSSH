@@ -18,17 +18,20 @@ public static class KelpieServerCommandRunner
         encoderShouldEmitUTF8Identifier: false,
         throwOnInvalidBytes: true);
     private const string WindowsServiceName = "KelpieMCPServer";
-    private const string WindowsServiceDisplayName = "KelpieSSH MCP Server";
-    private const string WindowsServiceDescription = "Provides the local KelpieSSH MCP server endpoint for AI clients.";
+    private const string LegacyServiceNotice =
+        "Legacy Windows Service KelpieMCPServer is still registered. KelpieMCPServer now runs only as a user process; "
+        + "stop and remove the service from an administrator terminal: kelpiemcp service unregister";
 
     /// <summary>
-    /// Starts the Kelpie MCP server body if it is not already running.
+    /// Starts the Kelpie MCP server body as a process of the current user if it is not already running.
     /// </summary>
     /// <param name="options">The command options.</param>
+    /// <param name="legacyWindowsServiceExistsAsync">Detects a legacy Windows Service registration; test hook.</param>
+    /// <param name="startServerProcess">Receives file name, arguments and working directory instead of starting the process; test hook.</param>
     public static async Task StartAsync(
         KelpieMcpServerOptions options,
-        Func<Task<bool>>? windowsServiceExistsAsync = null,
-        Func<Task<bool>>? startWindowsServiceAsync = null)
+        Func<Task<bool>>? legacyWindowsServiceExistsAsync = null,
+        Action<string, string, string>? startServerProcess = null)
     {
         if (await SendControlCommandAsync(options.ControlPipeName, "ping", PipeConnectionTimeout))
         {
@@ -37,27 +40,26 @@ public static class KelpieServerCommandRunner
             return;
         }
 
-        var registeredAsWindowsService = OperatingSystem.IsWindows()
-            && await (windowsServiceExistsAsync ?? WindowsServiceExistsAsync)();
-        if (registeredAsWindowsService)
+        // A legacy service is never started: it would run under another identity and is shared by every installation.
+        if (OperatingSystem.IsWindows()
+            && await (legacyWindowsServiceExistsAsync ?? WindowsServiceExistsAsync)())
         {
-            var started = startWindowsServiceAsync is not null
-                ? await startWindowsServiceAsync()
-                : await StartWindowsServiceAndWriteFailureAsync(options.ReloadConfig, options.ReloadProfileNames);
-            if (!started)
-            {
-                return;
-            }
-
-            KpLog.Info($"KelpieMCPServer Windows Service start requested. service={WindowsServiceName}");
-            Console.WriteLine($"Windows Service start requested: {WindowsServiceName}");
-            return;
+            KpLog.Warn($"Legacy Windows Service is registered and was not started. service={WindowsServiceName}");
+            Console.Error.WriteLine(LegacyServiceNotice);
         }
 
         var serverCommand = AddServerArguments(
             ResolveServerCommand(options),
             CreateServerStartArguments(options));
-        StartServerProcess(serverCommand);
+        if (startServerProcess is not null)
+        {
+            startServerProcess(serverCommand.FileName, serverCommand.Arguments, serverCommand.WorkingDirectory);
+        }
+        else
+        {
+            StartServerProcess(serverCommand);
+        }
+
         KpLog.Info("KelpieMCPServer start requested.");
         Console.WriteLine("KelpieMCPServer start requested.");
     }
@@ -93,10 +95,10 @@ public static class KelpieServerCommandRunner
     /// <param name="options">The command options.</param>
     public static async Task StatusAsync(
         KelpieMcpServerOptions options,
-        Func<Task<bool>>? windowsServiceExistsAsync = null)
+        Func<Task<bool>>? legacyWindowsServiceExistsAsync = null)
     {
-        var registeredAsWindowsService = OperatingSystem.IsWindows()
-            && await (windowsServiceExistsAsync ?? WindowsServiceExistsAsync)();
+        var legacyServiceRegistered = OperatingSystem.IsWindows()
+            && await (legacyWindowsServiceExistsAsync ?? WindowsServiceExistsAsync)();
         var response = await SendControlCommandWithResponseAsync(
             options.ControlPipeName,
             "ping",
@@ -112,20 +114,32 @@ public static class KelpieServerCommandRunner
             Console.WriteLine($"MCP URL: {mcpUrl}");
             Console.WriteLine($"Health URL: {healthUrl}");
             Console.WriteLine($"Control pipe: {options.ControlPipeName}");
-            Console.WriteLine($"Registered as Windows service: {FormatYesNo(registeredAsWindowsService)}");
+            WriteLegacyServiceNotice(legacyServiceRegistered);
             return;
         }
 
         KpLog.Info("KelpieMCPServer status: stopped.");
         Console.WriteLine("KelpieMCPServer: stopped");
-        Console.WriteLine($"Registered as Windows service: {FormatYesNo(registeredAsWindowsService)}");
+        WriteLegacyServiceNotice(legacyServiceRegistered);
     }
 
     /// <summary>
-    /// Registers KelpieMCPServer as a Windows Service.
+    /// Rejects Windows Service registration; KelpieMCPServer runs only as a user process.
     /// </summary>
-    /// <param name="options">The command options.</param>
-    public static async Task RegisterServiceAsync(KelpieMcpServerOptions options)
+    public static void RegisterServiceRemoved()
+    {
+        KpLog.Warn("Windows Service registration was requested but is no longer supported.");
+        Console.Error.WriteLine("Windows Service registration is no longer supported.");
+        Console.Error.WriteLine("KelpieMCPServer runs as a process of the signed-in user: use kelpiemcp start or the management tray.");
+        Environment.ExitCode = 1;
+    }
+
+    /// <summary>
+    /// Stops and unregisters a legacy KelpieMCPServer Windows Service, then hands the MCP trust store key
+    /// over to the current Windows user. Run once from an elevated terminal of the user who runs the server.
+    /// </summary>
+    /// <param name="trustStorePath">The MCP trust store path of this installation; defaults to its data directory.</param>
+    public static async Task UnregisterServiceAsync(string? trustStorePath = null)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -134,59 +148,53 @@ public static class KelpieServerCommandRunner
             return;
         }
 
-        var serverCommand = ResolveServerCommand(options);
-        var binPath = CreateWindowsServiceBinPath(serverCommand, options.ServerPort);
-        var serviceExists = await WindowsServiceExistsAsync();
-        var result = serviceExists
-            ? await ConfigureWindowsServiceAsync(binPath)
-            : await CreateWindowsServiceAsync(binPath);
-
-        if (result.ExitCode != 0)
+        if (await WindowsServiceExistsAsync())
         {
-            WriteScFailure("Failed to register Windows Service.", result);
-            return;
+            // 1062 means the service is already stopped.
+            var stop = await RunScAsync("stop", WindowsServiceName);
+            if (stop.ExitCode is not (0 or 1062))
+            {
+                WriteScFailure("Failed to stop Windows Service.", stop);
+                return;
+            }
+
+            var result = await RunScAsync("delete", WindowsServiceName);
+            if (result.ExitCode != 0)
+            {
+                WriteScFailure("Failed to unregister Windows Service.", result);
+                return;
+            }
+
+            KpLog.Info($"Legacy Windows Service unregistered. service={WindowsServiceName}");
+            Console.WriteLine($"Windows Service unregistered: {WindowsServiceName}");
         }
-
-        var descriptionResult = await RunScAsync("description", WindowsServiceName, WindowsServiceDescription);
-        if (descriptionResult.ExitCode != 0)
-        {
-            WriteScFailure("Failed to set Windows Service description.", descriptionResult);
-            return;
-        }
-
-        Console.WriteLine(serviceExists
-            ? $"Windows Service updated: {WindowsServiceName}"
-            : $"Windows Service registered: {WindowsServiceName}");
-        Console.WriteLine("Startup type: automatic");
-        Console.WriteLine($"Binary path: {binPath}");
-    }
-
-    /// <summary>
-    /// Unregisters the KelpieMCPServer Windows Service.
-    /// </summary>
-    public static async Task UnregisterServiceAsync()
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            Console.Error.WriteLine("Windows Service registration is supported on Windows only.");
-            Environment.ExitCode = 1;
-            return;
-        }
-
-        if (!await WindowsServiceExistsAsync())
+        else
         {
             Console.WriteLine($"Windows Service is not registered: {WindowsServiceName}");
-            return;
         }
 
-        var result = await RunScAsync("delete", WindowsServiceName);
-        if (result.ExitCode != 0)
+        trustStorePath ??= Path.Combine(
+            KelpieRuntimePaths.GetDataDirectory(AppContext.BaseDirectory),
+            KelpieRuntimePaths.KelpieMcpTrustStoreFileName);
+        try
         {
-            WriteScFailure("Failed to unregister Windows Service.", result);
-            return;
+            var user = System.Security.Principal.WindowsIdentity.GetCurrent().Name;
+            if (SshProfileTrustStore.GrantKeyAccessToCurrentUser(trustStorePath))
+            {
+                KpLog.Info($"MCP trust store key access granted to the current user. user={user}");
+                Console.WriteLine($"MCP trust store key access granted to: {user}");
+            }
+            else
+            {
+                Console.WriteLine("MCP trust store key does not exist yet; it will be created by the user process.");
+            }
         }
-
-        Console.WriteLine($"Windows Service unregistered: {WindowsServiceName}");
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Security.Cryptography.CryptographicException)
+        {
+            KpLog.Warn($"MCP trust store key access could not be granted. reason={ex.GetType().Name}");
+            Console.Error.WriteLine("MCP trust store key access could not be granted. Run this command from an administrator terminal of the user who runs KelpieMCPServer.");
+            Environment.ExitCode = 1;
+        }
     }
 
     /// <summary>
@@ -1375,14 +1383,9 @@ public static class KelpieServerCommandRunner
         return new PingStatus(true, workingAsWindowsService);
     }
 
-    private static string FormatYesNo(bool? value)
+    private static string QuoteWindowsCommandLineArgument(string value)
     {
-        return value switch
-        {
-            true => "yes",
-            false => "no",
-            null => "unknown",
-        };
+        return "\"" + value.Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
     }
 
     private static IReadOnlyCollection<KelpieSessionEntry> DeserializeSessions(string response)
@@ -1532,92 +1535,18 @@ public static class KelpieServerCommandRunner
         KpLog.Debug($"KelpieMCPServer process start issued. pid={process.Id}");
     }
 
-    private static string CreateWindowsServiceBinPath(ServerCommand serverCommand, int port)
-    {
-        var runtimeBase = serverCommand.WorkingDirectory;
-        var runtimeBaseArgument = "--runtime-base " + QuoteWindowsCommandLineArgument(runtimeBase);
-        var portArgument = " --port " + port.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var pathOverrideArguments = KelpieRuntimePathOverrideParser
-            .ToArguments(KelpieRuntimePaths.Overrides)
-            .Select(QuoteWindowsCommandLineArgument)
-            .ToArray();
-        var pathOverrideText = pathOverrideArguments.Length > 0
-            ? " " + string.Join(" ", pathOverrideArguments)
-            : string.Empty;
-
-        if (string.Equals(serverCommand.FileName, "dotnet", StringComparison.OrdinalIgnoreCase))
-        {
-            return QuoteWindowsCommandLineArgument("dotnet") + " "
-                + serverCommand.Arguments + " "
-                + runtimeBaseArgument
-                + pathOverrideText
-                + portArgument;
-        }
-
-        return QuoteWindowsCommandLineArgument(serverCommand.FileName) + " " + runtimeBaseArgument + pathOverrideText + portArgument;
-    }
-
-    private static string QuoteWindowsCommandLineArgument(string value)
-    {
-        return "\"" + value.Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
-    }
-
     private static async Task<bool> WindowsServiceExistsAsync()
     {
         var result = await RunScAsync("query", WindowsServiceName);
         return result.ExitCode == 0;
     }
 
-    private static Task<bool> StartWindowsServiceAndWriteFailureAsync()
+    private static void WriteLegacyServiceNotice(bool legacyServiceRegistered)
     {
-        return StartWindowsServiceAndWriteFailureAsync(reloadConfig: false, []);
-    }
-
-    private static async Task<bool> StartWindowsServiceAndWriteFailureAsync(
-        bool reloadConfig,
-        IReadOnlyCollection<string> reloadProfileNames)
-    {
-        var arguments = new List<string>
+        if (legacyServiceRegistered)
         {
-            "start",
-            WindowsServiceName,
-        };
-        arguments.AddRange(CreateServerStartArguments(reloadConfig, reloadProfileNames));
-
-        var result = await RunScAsync(arguments.ToArray());
-        if (result.ExitCode == 0)
-        {
-            return true;
+            Console.WriteLine(LegacyServiceNotice);
         }
-
-        WriteScFailure("Failed to start Windows Service.", result);
-        return false;
-    }
-
-    private static Task<ScCommandResult> CreateWindowsServiceAsync(string binPath)
-    {
-        return RunScAsync(
-            "create",
-            WindowsServiceName,
-            "binPath=",
-            binPath,
-            "start=",
-            "auto",
-            "DisplayName=",
-            WindowsServiceDisplayName);
-    }
-
-    private static Task<ScCommandResult> ConfigureWindowsServiceAsync(string binPath)
-    {
-        return RunScAsync(
-            "config",
-            WindowsServiceName,
-            "binPath=",
-            binPath,
-            "start=",
-            "auto",
-            "DisplayName=",
-            WindowsServiceDisplayName);
     }
 
     private static async Task<ScCommandResult> RunScAsync(params string[] arguments)

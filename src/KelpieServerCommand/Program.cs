@@ -101,8 +101,7 @@ if (string.Equals(command, "service", StringComparison.OrdinalIgnoreCase))
     if (string.Equals(serviceCommand, "register", StringComparison.OrdinalIgnoreCase))
     {
         KpLog.Info("KelpieServerCommand service register requested.");
-        var options = CreateOptions(configuration);
-        await KelpieServerCommandRunner.RegisterServiceAsync(options);
+        KelpieServerCommandRunner.RegisterServiceRemoved();
         return;
     }
 
@@ -361,8 +360,7 @@ static void ShowUsage(string command = "")
     writer.WriteLine("  kelpiemcp settings");
     writer.WriteLine("  kelpiemcp stop");
     writer.WriteLine("  kelpiemcp status");
-    writer.WriteLine("  kelpiemcp service register");
-    writer.WriteLine("  kelpiemcp service unregister");
+    writer.WriteLine("  kelpiemcp service unregister   (removes a legacy Windows Service)");
     writer.WriteLine("  kelpiemcp service status");
     writer.WriteLine("  kelpiemcp profile add <profile>");
     writer.WriteLine("  kelpiemcp profile reload <profile> [--approve-privilege-expansion]");
@@ -411,8 +409,7 @@ static void ShowServiceUsage(string serviceCommand)
     }
 
     Console.Error.WriteLine("Usage:");
-    Console.Error.WriteLine("  kelpiemcp service register");
-    Console.Error.WriteLine("  kelpiemcp service unregister");
+    Console.Error.WriteLine("  kelpiemcp service unregister   (removes a legacy Windows Service)");
     Console.Error.WriteLine("  kelpiemcp service status");
 }
 

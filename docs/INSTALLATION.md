@@ -112,7 +112,7 @@ To create and validate a named profile, follow [PROFILE_GUIDE.md](../PROFILE_GUI
 
 For a ZIP installation, stop processes using the destination and rerun the installer from a separately extracted new payload with the same `-InstallDirectory`. The script copies program/documentation files and does not remove existing `config`, `profiles`, `keys`, `dat` or `logs`. Existing files not present in the new payload are not automatically removed.
 
-If the MCP server runs as a Windows Service, stop it through its service-management workflow before updating, then start it again in the same mode. The ZIP installer does not stop or reconfigure the service. See the service commands in [COMMANDS.md](../COMMANDS.md).
+Stop the MCP server with `kelpiemcp stop` before updating, then start it again with `kelpiemcp start`. The server runs as a process of the signed-in user. If an earlier version registered it as a Windows Service, remove that registration once with `kelpiemcp service unregister` from an administrator terminal of the same user; see [COMMANDS.md](../COMMANDS.md#legacy-mcp-windows-service).
 
 Selecting a different installation directory creates a different home. It does not migrate user data or remove the old directory's `PATH` entry. Back up and deliberately migrate the required configuration, profiles, keys and persistent data; check all resolved executable paths before connecting. Do not mix CLI files from one installation with an MCP server from another.
 
@@ -131,7 +131,7 @@ Reopen terminals and clients, then use `Get-Command -All` and `where.exe` to con
 | Full-path `version` works, but the command name is not found | Check the stored user `PATH`, the selected `bin` directory and the terminal/client's inherited environment. |
 | An older version runs | Inspect all results from `Get-Command -All` and `where.exe`; resolve the old installation's entry or a shadowing alias/function. |
 | The executable asks to install or update .NET | Compare its `runtimeconfig.json` with `dotnet --list-runtimes`; supply the matching .NET 8 and ASP.NET Core 8 frameworks for the current package. |
-| The installer reports a running process or a locked file | Stop the processes belonging to that destination, including its Windows Service when applicable, and retry the same installation. |
+| The installer reports a running process or a locked file | Stop the processes belonging to that destination, including a legacy Windows Service when one is still registered, and retry the same installation. |
 | Commands work in a terminal but not in a GUI client | Restart the client or use the installed absolute executable path in its configuration. |
 | Profiles seem missing after changing location | Confirm the resolved executable's directory and derived Kelpie home before initializing or connecting. |
 

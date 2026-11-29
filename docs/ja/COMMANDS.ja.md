@@ -16,7 +16,7 @@ MCP callable tool の仕様と実行例は `MCP_COMMANDS.ja.md` を正本とし�
 | MCPプロファイルの信頼管理 | `kelpiemcp profile add <profile>`, `kelpiemcp profile reload <profile> [--approve-privilege-expansion]`, `kelpiemcp profile revoke <profile>`, `kelpiemcp profile-capabilities [profile]` | SSH profile の信頼 baseline 追加、更新、取り消し、確認を行う。 |
 | 人間用Web policy管理 | `kelpiemcp web-policy list`, `add`, `remove`, `apply`, `rollback` | 選択したVPSのmanaged Web helper policyをリモートで確認または対話的に変更する。 |
 | 人間用helper更新 | `kelpiemcp helper update <profile> <local-artifact>` | 人間専用workflowで固定された特権helperを転送し、原子的に置換する。 |
-| MCP Windowsサービス | `kelpiemcp service register`, `kelpiemcp service unregister`, `kelpiemcp service status` | Windowsサービスの登録、登録解除、登録状態確認を行う。 |
+| 旧MCP Windowsサービス | `kelpiemcp service unregister`, `kelpiemcp service status` | 以前の版が登録したWindowsサービスの削除と登録状態確認を行う。 |
 | MCPパスワードセッション | `kelpiemcp password`, `kelpiemcp forget` | 起動中のMCPサーバーにSSHパスワードを一時保存、削除する。 |
 | MCP秘密情報セッション | `kelpiemcp secret put`, `kelpiemcp secret list`, `kelpiemcp secret forget` | 起動中のMCPサーバーに短期の秘密ファイル内容を一時保存、一覧表示、削除する。 |
 | MCP環境変数セッション | `kelpiemcp env put`, `kelpiemcp env list`, `kelpiemcp env forget`, `kelpiemcp env clear` | 起動中のMCPサーバーに短期の環境変数上書きを一時保存、一覧表示、削除する。 |
@@ -104,7 +104,7 @@ kelpiemcp start --reload-config
 
 処理内容:
 
-起動中でなければ `KelpieMCPServer` の起動を要求します。Windows で `KelpieMCPServer` が Windows Service として登録済みの場合は Windows Service を開始します。この場合は管理者権限のターミナルから実行してください。未登録の場合は通常のローカルプロセスとして起動します。MCPサーバーは `Server.ControlPipeName` から導出したOS名前付きMutexを生存期間中保持します。同じcontrol pipeを使う2個目のprocessはnamed pipe作成を待たず、起動エラーで終了します。
+起動中でなければ、サインインしているWindowsユーザーのプロセスとして `KelpieMCPServer` を起動します。管理者権限は不要です。`KelpieMCPServer` はWindowsサービスとしては動作しなくなりました。以前の版のサービス登録が残っていても開始せず、標準エラーに案内を表示してから利用者のプロセスを起動します。登録は [`kelpiemcp service unregister`](#kelpiemcp-service-unregister) で一度だけ削除してください。MCPサーバーは `Server.ControlPipeName` から導出したOS名前付きMutexを生存期間中保持します。同じcontrol pipeを使う2個目のprocessはnamed pipe作成を待たず、起動エラーで終了します。
 
 MCPサーバー起動時は、`kelpiemcp.json` と SSH profile ファイルの hash を protected trust store と照合します。通常起動で `kelpiemcp.json` の hash が一致しない場合、MCPサーバーは起動失敗します。通常起動で hash が一致しない profile は load エラーになり、他の profile はロード継続します。正規に `kelpiemcp.json` を編集した場合は `--reload-config` を指定して起動します。正規に profile を編集した場合は `kelpiemcp profile reload <profile>` で信頼 baseline を更新します。trust store の復号または認証に失敗した場合、MCPサーバーは起動失敗し、storeを上書きしません。
 
@@ -113,9 +113,9 @@ Windowsのversion 3 trust storeは、AES-256データ鍵をDPAPI `CurrentUser`�
 戻り値:
 
 - exit code `0`: 起動要求を受け付けた。
-- exit code non-zero: 起動要求、Windows Service 操作、または MCPサーバー起動時検証に失敗した。
-- standard output: 起動要求、Windows Service 起動要求、または起動済み状態を表示する。
-- standard error: 起動失敗、Service制御失敗、trust store 検証失敗などを表示する。
+- exit code non-zero: 起動要求、または MCPサーバー起動時検証に失敗した。
+- standard output: 起動要求、または起動済み状態を表示する。
+- standard error: 起動失敗、trust store 検証失敗、残っている旧Windowsサービス登録の案内などを表示する。
 
 戻り値サンプル:
 
@@ -131,12 +131,6 @@ Windowsのversion 3 trust storeは、AES-256データ鍵をDPAPI `CurrentUser`�
 
 ```text
 KelpieMCPServer start requested.
-```
-
-Windows Service 登録済みの場合:
-
-```text
-Windows Service start requested: KelpieMCPServer
 ```
 
 すでに起動中の場合:
@@ -193,7 +187,7 @@ KelpieMCPServer is not running.
 
 目的:
 
-NamedPipe 経由で `KelpieMCPServer` の起動状態を確認します。Windows Service として登録されているかも表示します。
+NamedPipe 経由で `KelpieMCPServer` の起動状態を確認します。以前の版のWindowsサービス登録が残っている場合は、削除の案内も表示します。
 
 構文:
 
@@ -211,7 +205,7 @@ kelpiemcp status
 
 処理内容:
 
-NamedPipe 経由で `KelpieMCPServer` の起動状態を確認し、起動中の場合は MCP URL、Health URL、Control pipe を表示します。起動中、停止中のどちらでも Windows Service として登録されているかを表示します。
+NamedPipe 経由で `KelpieMCPServer` の起動状態を確認し、起動中の場合は MCP URL、Health URL、Control pipe を表示します。旧Windowsサービスの登録が残っている場合は、起動中・停止中のどちらでも削除の案内を表示します。
 
 実行結果サンプル:
 
@@ -220,14 +214,13 @@ KelpieMCPServer: running
 MCP URL: http://127.0.0.1:45432/mcp
 Health URL: http://127.0.0.1:45432/health
 Control pipe: KelpieMCPServer.Control
-Registered as Windows service: yes
 ```
 
-停止中の場合:
+停止中で、旧Windowsサービスの登録が残っている場合:
 
 ```text
 KelpieMCPServer: stopped
-Registered as Windows service: yes
+Legacy Windows Service KelpieMCPServer is still registered. KelpieMCPServer now runs only as a user process; stop and remove the service from an administrator terminal: kelpiemcp service unregister
 ```
 
 ### `kelpiemcp profile add <profile>`
@@ -430,42 +423,11 @@ control pipeでアクセス拒否またはtimeoutが発生した場合は、offl
 
 - ローカル読み取り専用コマンドです。profile file 本文や秘密情報は表示しません。
 
-### `kelpiemcp service register`
-
-目的:
-
-`KelpieMCPServer` を Windows Service として登録します。
-
-構文:
-
-```powershell
-kelpiemcp service register
-```
-
-引数詳細:
-
-- なし。
-
-引数サンプル:
-
-- なし。
-
-処理内容:
-
-Windows Service 名 `KelpieMCPServer` を自動起動サービスとして登録し、サービス説明文も設定します。管理者権限のターミナルから実行してください。
-
-実行結果サンプル:
-
-```text
-Windows Service registered: KelpieMCPServer
-Binary path: "F:\Kelpie\bin\mcp\KelpieMCPServer.exe" --runtime-base "F:\Kelpie\bin"
-```
-
 ### `kelpiemcp service unregister`
 
 目的:
 
-`KelpieMCPServer` の Windows Service 登録を解除します。
+以前の版が登録した `KelpieMCPServer` のWindowsサービスを停止・削除し、MCP trust store の鍵をサーバーを動かす利用者へ引き継ぎます。
 
 構文:
 
@@ -483,19 +445,20 @@ kelpiemcp service unregister
 
 処理内容:
 
-Windows Service 名 `KelpieMCPServer` の登録を解除します。実行中の場合は先に `Stop-Service KelpieMCPServer` で停止してください。管理者権限のターミナルから実行してください。
+`KelpieMCPServer` はサインインしている利用者のプロセスとしてだけ動作します。以前の版のWindowsサービスはLocalSystemで動き、PC上のすべての導入先で共有され、利用者が読めない trust store 鍵（`dat/mcp_trusted_store.dat.key`）を作っていました。このコマンドはサービスを停止・削除した後、この導入先の鍵へのアクセスを SYSTEM、Administrators、実行したアカウントに限定します。鍵は実行したアカウントへ引き継がれるため、**KelpieMCPServer を動かす Windows ユーザー本人**の管理者権限のターミナルから一度だけ実行してください。サービスが登録されていない場合は、鍵の引き継ぎだけを行います。その後は管理者権限なしで `kelpiemcp start` または管理トレイから起動します。`kelpiemcp service register` は廃止され、exit code `1` で終了します。
 
 実行結果サンプル:
 
 ```text
 Windows Service unregistered: KelpieMCPServer
+MCP trust store key access granted to: <コンピューター名>\<ユーザー名>
 ```
 
 ### `kelpiemcp service status`
 
 目的:
 
-`KelpieMCPServer` の Windows Service 登録状態を表示します。
+以前の版の `KelpieMCPServer` Windowsサービスがまだ登録されているかを表示します。
 
 構文:
 
@@ -1741,7 +1704,6 @@ KelpieMCPServer: running
 MCP URL: http://127.0.0.1:45432/mcp
 Health URL: http://127.0.0.1:45432/health
 Control pipe: KelpieMCPServer.Control
-Registered as Windows service: yes
 ```
 
 ### `kelpie diag <profile>`
@@ -2288,8 +2250,7 @@ Usage:
   kelpiemcp start [--reload-config]
   kelpiemcp stop
   kelpiemcp status
-  kelpiemcp service register
-  kelpiemcp service unregister
+  kelpiemcp service unregister   (removes a legacy Windows Service)
   kelpiemcp service status
   kelpiemcp profile add <profile>
   kelpiemcp profile reload <profile> [--approve-privilege-expansion]
@@ -2475,4 +2436,4 @@ Run after review: kelpie pkg install vps01 nginx --confirm pkg_install:nginx
 
 ## Windows管理用トレイと利用者設定
 
-`kelpiemcp tray`でトレイ常駐、`kelpiemcp settings`で設定画面を開きます。対話的な起動時の自動表示は`--no-tray`で抑止できます。サービスのセッション0では画面を表示しません。起動・更新・配信元の利用者設定を導入先別のLocalApplicationDataへ保存し、SSHの信頼設定やMCPツールの権限は変更しません。[管理仕様](MCP_MANAGEMENT.ja.md)に設定キー・初期値・更新の失敗条件を記載しています。
+`kelpiemcp tray`でトレイ常駐、`kelpiemcp settings`で設定画面を開きます。対話的な起動時の自動表示は`--no-tray`で抑止できます。サーバーはサインインしている利用者のプロセスとして動作し、起動・停止に管理者権限は不要です。起動・更新・配信元の利用者設定を導入先別のLocalApplicationDataへ保存し、SSHの信頼設定やMCPツールの権限は変更しません。[管理仕様](MCP_MANAGEMENT.ja.md)に設定キー・初期値・更新の失敗条件を記載しています。

@@ -476,6 +476,28 @@ public sealed class SshProfileTrustStore
         }
     }
 
+    /// <summary>
+    /// Restricts an existing trust store key to SYSTEM, Administrators and the current Windows user.
+    /// Used once to hand over a key created by the retired Windows Service to the signed-in user;
+    /// changing the ACL of a SYSTEM-owned key requires an elevated process of that user.
+    /// </summary>
+    /// <param name="trustStorePath">The trust store file path; the key is the adjacent <c>.key</c> file.</param>
+    /// <returns><see langword="true"/> when a key existed and its ACL was replaced and validated.</returns>
+    [SupportedOSPlatform("windows")]
+    public static bool GrantKeyAccessToCurrentUser(string trustStorePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(trustStorePath);
+        var keyPath = GetKeyFilePath(Path.GetFullPath(trustStorePath));
+        if (!File.Exists(keyPath))
+        {
+            return false;
+        }
+
+        FileSystemAclExtensions.SetAccessControl(new FileInfo(keyPath), CreateKeyFileSecurity());
+        ValidateKeyFileAcl(keyPath);
+        return true;
+    }
+
     private static string GetKeyFilePath(string trustStorePath)
     {
         return trustStorePath + ".key";

@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Reflection;
 
 namespace KelpieMCPTray;
@@ -8,6 +8,7 @@ internal sealed partial class AboutForm : Form
     internal AboutForm(string installRoot)
     {
         InitializeComponent();
+        Icon = TrayIcons.Application;
 
         var assembly = typeof(AboutForm).Assembly;
         var resources = new System.ComponentModel.ComponentResourceManager(typeof(AboutForm));

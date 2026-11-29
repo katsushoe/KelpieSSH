@@ -1,4 +1,4 @@
-﻿using KelpieSSH.Application.Management;
+using KelpieSSH.Application.Management;
 
 namespace KelpieMCPTray;
 
@@ -10,6 +10,7 @@ internal partial class SettingsForm : Form
     {
         this.environment = environment; this.preferences = preferences;
         InitializeComponent();
+        Icon = TrayIcons.Application;
         endpointValue.Text = "サーバー起動後に状態から取得します";
         startupServer.Checked = preferences.AutoStartServer;
         startupUpdate.Checked = preferences.CheckUpdatesOnStartup;
