@@ -319,4 +319,4 @@ KelpieMCPServerはSQLitePCLRaw.lib.e_sqlite3 3.53.3を直接参照し、Moyai.Pr
 
 両テストプロジェクトはSystem.Net.Http 4.3.4とSystem.Text.RegularExpressions 4.3.1を直接参照し、xunit経由の古い推移的依存を置き換えます。これらはテスト専用です。NuGetAudit=true、NuGetAuditMode=all、NuGetAuditLevel=lowで再監査し、警告の抑制は追加しません。実際にロードしたSQLiteの版・認証の再送拒否・永続journal・ネイティブ資産の配置を検証してから反映します。
 
-KelpieMCPTray 0.1.4.0はWindows専用の管理アプリです。bin/KelpieMCPTray.exeへ配置し、既存のサーバー用ランタイムに加えて.NET Desktop Runtime 8 x64を使用します。[管理仕様](MCP_MANAGEMENT.ja.md)を参照してください。
+KelpieMCPTray 0.1.4.1はWindows専用の管理アプリです。bin/KelpieMCPTray.exeへ配置し、既存のサーバー用ランタイムに加えて.NET Desktop Runtime 8 x64を使用します。[管理仕様](MCP_MANAGEMENT.ja.md)を参照してください。

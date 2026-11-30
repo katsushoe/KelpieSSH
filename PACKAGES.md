@@ -112,4 +112,4 @@ KelpieMCPServer directly references SQLitePCLRaw.lib.e_sqlite3 3.53.3 to overrid
 
 Both test projects directly reference System.Net.Http 4.3.4 and System.Text.RegularExpressions 4.3.1 to replace older transitive dependencies from xunit. These references are test-only. Re-audit with NuGetAudit=true, NuGetAuditMode=all and NuGetAuditLevel=low; no warning suppression is added. Validate the loaded native engine version, authentication replay rejection, durable journal and native asset packaging before deployment.
 
-KelpieMCPTray 0.1.4.0 is the Windows management companion at bin/KelpieMCPTray.exe. It requires .NET Desktop Runtime8 x64 in addition to the server runtimes. See [management](docs/MCP_MANAGEMENT.md).
+KelpieMCPTray 0.1.4.1 is the Windows management companion at bin/KelpieMCPTray.exe. It requires .NET Desktop Runtime8 x64 in addition to the server runtimes. See [management](docs/MCP_MANAGEMENT.md).

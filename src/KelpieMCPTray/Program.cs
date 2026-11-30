@@ -8,8 +8,13 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        // The MSI calls these and waits for them: AUTOSTART=1 registers this installation at logon, AUTOSTART=0 and
+        // uninstall remove it. They never show a window, so a failure cannot stall a silent installation.
+        if (args.Contains("--register-logon")) { Environment.ExitCode = RunLogonCommand(args, enabled: true); return; }
+        if (args.Contains("--unregister-logon")) { Environment.ExitCode = RunLogonCommand(args, enabled: false); return; }
+
         ApplicationConfiguration.Initialize();
-        var root = Argument(args, "--install-root") ?? Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));
+        var root = InstallRootArgument(args);
         var environment = new TrayEnvironment(root);
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += (_, e) => environment.Report(e.Exception);
@@ -17,9 +22,6 @@ internal static class Program
         TaskScheduler.UnobservedTaskException += (_, e) => { environment.Log("Unobserved: " + e.Exception.GetType().Name); e.SetObserved(); };
         try
         {
-            // The MSI calls these: AUTOSTART=1 registers this installation at logon, AUTOSTART=0 and uninstall remove it.
-            if (args.Contains("--register-logon")) { ApplyLogon(environment, true); return; }
-            if (args.Contains("--unregister-logon")) { ApplyLogon(environment, false); return; }
             if (args.Contains("--install-update") || args.Contains("--install-update-elevated"))
             {
                 using var context = new UpdateContext(environment, args);
@@ -55,6 +57,32 @@ internal static class Program
             Application.Run(tray);
         }
         catch (Exception ex) { environment.Report(ex); Environment.ExitCode = 1; }
+    }
+
+    private static string InstallRootArgument(string[] args) =>
+        Argument(args, "--install-root") ?? Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));
+
+    private static int RunLogonCommand(string[] args, bool enabled)
+    {
+        TrayEnvironment environment;
+        try { environment = new TrayEnvironment(InstallRootArgument(args)); }
+        catch (Exception e)
+        {
+            // Without the per-user folder there is no management log; leave a trace and report through the exit code.
+            System.Diagnostics.Trace.TraceError("Logon command could not prepare the tray environment: {0}", e.GetType().Name);
+            return 1;
+        }
+
+        try
+        {
+            ApplyLogon(environment, enabled);
+            return 0;
+        }
+        catch (Exception e)
+        {
+            environment.Log((enabled ? "Logon registration" : "Logon removal") + " failed: " + e.GetType().Name + ": " + e.Message);
+            return 1;
+        }
     }
 
     private static void ApplyLogon(TrayEnvironment environment, bool enabled)
