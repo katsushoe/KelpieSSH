@@ -7,18 +7,20 @@ The Windows package includes KelpieMCPTray, the per-user notification-area manag
 1. On the Windows PC where KelpieSSH is installed, open PowerShell as the normal Windows user. Run `kelpiemcp tray`, or `kelpiemcp settings` to open settings immediately. Interactive `kelpiemcp start` and direct interactive server startup also launch the installed tray. Use `--no-tray` to suppress automatic launch.
 2. Find the KelpieMCPServer icon in the Windows notification area, including the hidden-icons menu. Double-click it, or right-click and select Settings. The current UI labels are Japanese; the settings command opens the form directly.
 3. Select Windows logon startup, server startup, and startup automatic updates as needed. Save with the save button. Closing the settings window retains the tray; exiting the tray leaves the server running. Starting and stopping the server never requires administrator rights.
-4. The tray menu follows the same layout as the Itoguruma and Moyai trays. Labels are Japanese; English meanings are shown in parentheses:
+4. The tray menu follows the same layout as the Moyai tray. Labels are Japanese; English meanings are shown in parentheses:
 
    | Menu item | Action |
    | --- | --- |
-   | 設定... (Settings...) | Opens the settings window. |
-   | 更新を確認 (Check for updates) | Checks GitHub Releases now. |
-   | ログフォルダーを開く (Open log folder) | Opens the management log folder. |
-   | バージョン情報... (About...) | Shows versions, publisher and license. |
-   | MCPサーバー (MCP server) ▸ | Submenu: a disabled line with the current state (状態: 実行中 / 停止中 / 不明), then 状態を確認 (Check status), 起動 (Start), 停止 (Stop). The state is refreshed each time the submenu opens. |
+   | MCPサーバーを再起動 (Restart MCP server) | Stops the server when it runs, waits until it has stopped, and starts it again. |
+   | Windowsログオン時に自動起動 (Start at Windows logon) | Check mark shows the current state; selecting it registers or removes this installation's tray in the current user's logon startup and saves the preference. |
+   | サーバーの状態を表示 (Show server status) | Opens a window with the server state and version, start time, installation, configuration file and `kelpiemcp status` output. |
+   | 設定 (Settings) | Opens the settings window. |
+   | Configuration line (disabled) | 設定はサーバーに反映済みです (configuration applied), 設定の変更はサーバーの再起動後に反映されます (`kelpiemcp.json` changed after the server started), 設定は次回のサーバー起動時に反映されます (server stopped), or 設定の反映状況は不明です (unknown). It compares the write time of `config/kelpiemcp.json` with the start time of this installation's server process. |
+   | バージョン情報 (About) | Shows versions, publisher and license. |
+   | MCPサーバー (MCP server) ▸ | Submenu: a disabled line with a status light and the state and version, for example `MCPサーバー: 稼働中 (0.4.1.0)`, then 状態を確認 (Check status), 起動 (Start) and 停止 (Stop). The state is refreshed each time the submenu opens. |
    | トレイを終了（サーバーは継続） (Exit tray; server keeps running) | Closes only the tray. |
 
-   The tray icon shows a green dot while the server runs and a gray dot while it is stopped. Server profiles, secret values and trust permissions are not edited by the tray.
+   The status light and the tray icon dot are green while the server runs, gray while it is stopped and amber when the state is unknown. Updates are checked at tray startup when enabled in Settings; the menu has no separate update command. Open logs from the settings window. Server profiles, secret values and trust permissions are not edited by the tray.
 
 ## Preferences
 

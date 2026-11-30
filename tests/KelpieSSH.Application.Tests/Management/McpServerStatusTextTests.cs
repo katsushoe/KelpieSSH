@@ -27,6 +27,38 @@ public sealed class McpServerStatusTextTests
     }
 
     [Theory]
+    [InlineData(McpServerState.Running, -10, McpConfigurationState.Applied)]
+    [InlineData(McpServerState.Running, 10, McpConfigurationState.RestartRequired)]
+    [InlineData(McpServerState.Stopped, 10, McpConfigurationState.NotRunning)]
+    [InlineData(McpServerState.Unknown, -10, McpConfigurationState.Unknown)]
+    public void Configuration_ShouldCompareTheConfigurationWriteWithTheServerStart(McpServerState state, int writtenAfterStartSeconds, McpConfigurationState expected)
+    {
+        var started = new DateTimeOffset(2026, 11, 29, 9, 0, 0, TimeSpan.Zero);
+
+        McpServerStatusText.Configuration(state, started, started.AddSeconds(writtenAfterStartSeconds)).Should().Be(expected);
+    }
+
+    [Fact]
+    public void Configuration_ShouldBeUnknownWithoutTimestamps()
+    {
+        var now = DateTimeOffset.UtcNow;
+
+        McpServerStatusText.Configuration(McpServerState.Running, null, now).Should().Be(McpConfigurationState.Unknown);
+        McpServerStatusText.Configuration(McpServerState.Running, now, null).Should().Be(McpConfigurationState.Unknown);
+        McpServerStatusText.ConfigurationLabel(McpConfigurationState.Applied).Should().Be("設定はサーバーに反映済みです");
+        McpServerStatusText.ConfigurationLabel(McpConfigurationState.RestartRequired).Should().Contain("再起動後");
+    }
+
+    [Theory]
+    [InlineData(McpServerState.Running, "0.4.1.0", "MCPサーバー: 稼働中 (0.4.1.0)")]
+    [InlineData(McpServerState.Stopped, "0.4.1.0", "MCPサーバー: 停止中 (0.4.1.0)")]
+    [InlineData(McpServerState.Unknown, null, "MCPサーバー: 状態不明")]
+    public void ServerLabel_ShouldShowStateAndVersion(McpServerState state, string? version, string expected)
+    {
+        McpServerStatusText.ServerLabel(state, version).Should().Be(expected);
+    }
+
+    [Theory]
     [InlineData(McpServerState.Running, "状態: 実行中")]
     [InlineData(McpServerState.Stopped, "状態: 停止中")]
     [InlineData(McpServerState.Unknown, "状態: 不明")]

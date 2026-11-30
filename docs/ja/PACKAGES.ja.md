@@ -131,7 +131,7 @@
 | :--- | :--- | :--- | :--- | :---: | :--- |
 | `Akatsukisoft.Kelpie.Core` | `src/Kelpie.Core/Kelpie.Core.csproj` | `0.3.2.0-alpha` | Apache-2.0 | yes | Kelpie 共通ランタイム、設定解決、サーバー制御オプションなどを提供します。 |
 | `Akatsukisoft.KelpieSSH.Domain` | `src/KelpieSSH.Domain/KelpieSSH.Domain.csproj` | `0.1.1-alpha` | Apache-2.0 | yes | SSH 実行結果、値オブジェクト、ドメイン表現を提供します。 |
-| `Akatsukisoft.KelpieSSH.Application` | `src/KelpieSSH.Application/KelpieSSH.Application.csproj` | `0.4.1.0-alpha` | Apache-2.0 | yes | ユースケース、ポリシー、コマンド許可ロジック、SSH 抽象を提供します。 |
+| `Akatsukisoft.KelpieSSH.Application` | `src/KelpieSSH.Application/KelpieSSH.Application.csproj` | `0.4.2.0-alpha` | Apache-2.0 | yes | ユースケース、ポリシー、コマンド許可ロジック、SSH 抽象を提供します。 |
 | `Akatsukisoft.KelpieSSH.Infrastructure` | `src/KelpieSSH.Infrastructure/KelpieSSH.Infrastructure.csproj` | `0.1.3.2-alpha` | Apache-2.0 | yes | SSH.NET を使った SSH 接続、コマンド実行、ShellStream 連携などのインフラ実装を提供します。 |
 
 ## `Akatsukisoft.Kelpie.Core`
@@ -319,4 +319,4 @@ KelpieMCPServerはSQLitePCLRaw.lib.e_sqlite3 3.53.3を直接参照し、Moyai.Pr
 
 両テストプロジェクトはSystem.Net.Http 4.3.4とSystem.Text.RegularExpressions 4.3.1を直接参照し、xunit経由の古い推移的依存を置き換えます。これらはテスト専用です。NuGetAudit=true、NuGetAuditMode=all、NuGetAuditLevel=lowで再監査し、警告の抑制は追加しません。実際にロードしたSQLiteの版・認証の再送拒否・永続journal・ネイティブ資産の配置を検証してから反映します。
 
-KelpieMCPTray 0.1.2.0はWindows専用の管理アプリです。bin/KelpieMCPTray.exeへ配置し、既存のサーバー用ランタイムに加えて.NET Desktop Runtime 8 x64を使用します。[管理仕様](MCP_MANAGEMENT.ja.md)を参照してください。
+KelpieMCPTray 0.1.3.0はWindows専用の管理アプリです。bin/KelpieMCPTray.exeへ配置し、既存のサーバー用ランタイムに加えて.NET Desktop Runtime 8 x64を使用します。[管理仕様](MCP_MANAGEMENT.ja.md)を参照してください。

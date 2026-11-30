@@ -23,6 +23,38 @@ internal static class TrayIcons
         _ => Base,
     };
 
+    private static readonly Image RunningLed = CreateLed(Color.FromArgb(46, 204, 64));
+    private static readonly Image StoppedLed = CreateLed(Color.FromArgb(150, 150, 150));
+    private static readonly Image UnknownLed = CreateLed(Color.FromArgb(240, 173, 40));
+
+    /// <summary>Returns the shared status light shown beside the MCP server menu items.</summary>
+    internal static Image Led(McpServerState state) => state switch
+    {
+        McpServerState.Running => RunningLed,
+        McpServerState.Stopped => StoppedLed,
+        _ => UnknownLed,
+    };
+
+    private static Image CreateLed(Color color)
+    {
+        // A horizontal pill, as in the Itoguruma and Moyai trays.
+        var bitmap = new Bitmap(16, 16);
+        using var graphics = Graphics.FromImage(bitmap);
+        graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        using var path = new System.Drawing.Drawing2D.GraphicsPath();
+        var bounds = new RectangleF(0.5f, 4.5f, 15f, 7f);
+        path.AddArc(bounds.X, bounds.Y, bounds.Height, bounds.Height, 90, 180);
+        path.AddArc(bounds.Right - bounds.Height, bounds.Y, bounds.Height, bounds.Height, 270, 180);
+        path.CloseFigure();
+        using var fill = new SolidBrush(color);
+        using var outline = new Pen(ControlPaint.Dark(color), 1f);
+        using var shine = new SolidBrush(Color.FromArgb(120, Color.White));
+        graphics.FillPath(fill, path);
+        graphics.FillEllipse(shine, 4f, 5.5f, 8f, 2.5f);
+        graphics.DrawPath(outline, path);
+        return bitmap;
+    }
+
     private static Icon Load(Size size)
     {
         using var stream = typeof(TrayIcons).Assembly.GetManifestResourceStream(ResourceName)

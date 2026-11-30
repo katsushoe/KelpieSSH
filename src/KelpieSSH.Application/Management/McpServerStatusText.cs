@@ -13,9 +13,57 @@ public enum McpServerState
     Stopped,
 }
 
+/// <summary>Whether the running server has read the current configuration file.</summary>
+public enum McpConfigurationState
+{
+    /// <summary>The server or configuration timestamps are unavailable.</summary>
+    Unknown,
+
+    /// <summary>The configuration was last written before the running server started.</summary>
+    Applied,
+
+    /// <summary>The configuration changed after the server started; a restart applies it.</summary>
+    RestartRequired,
+
+    /// <summary>The server is not running; the next start reads the current configuration.</summary>
+    NotRunning,
+}
+
 /// <summary>Interprets <c>kelpiemcp status</c> output for the management tray.</summary>
 public static class McpServerStatusText
 {
+    /// <summary>
+    /// Compares the configuration write time with the server start time. The server reads
+    /// <c>kelpiemcp.json</c> only at startup, so a later write is not applied until a restart.
+    /// </summary>
+    public static McpConfigurationState Configuration(McpServerState state, DateTimeOffset? serverStartedUtc, DateTimeOffset? configurationWrittenUtc)
+    {
+        if (state == McpServerState.Stopped) return McpConfigurationState.NotRunning;
+        if (state != McpServerState.Running || serverStartedUtc is null || configurationWrittenUtc is null) return McpConfigurationState.Unknown;
+        return configurationWrittenUtc > serverStartedUtc ? McpConfigurationState.RestartRequired : McpConfigurationState.Applied;
+    }
+
+    /// <summary>The disabled configuration line of the tray menu.</summary>
+    public static string ConfigurationLabel(McpConfigurationState state) => state switch
+    {
+        McpConfigurationState.Applied => "設定はサーバーに反映済みです",
+        McpConfigurationState.RestartRequired => "設定の変更はサーバーの再起動後に反映されます",
+        McpConfigurationState.NotRunning => "設定は次回のサーバー起動時に反映されます",
+        _ => "設定の反映状況は不明です",
+    };
+
+    /// <summary>The disabled status line of the MCP server submenu, including the server version when known.</summary>
+    public static string ServerLabel(McpServerState state, string? version)
+    {
+        var text = state switch
+        {
+            McpServerState.Running => "MCPサーバー: 稼働中",
+            McpServerState.Stopped => "MCPサーバー: 停止中",
+            _ => "MCPサーバー: 状態不明",
+        };
+        return string.IsNullOrWhiteSpace(version) ? text : text + " (" + version + ")";
+    }
+
     private const string LegacyServiceMarker = "Legacy Windows Service";
 
     /// <summary>Maps the exit code and standard output of <c>kelpiemcp status</c> to a server state.</summary>

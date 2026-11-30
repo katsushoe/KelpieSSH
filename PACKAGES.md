@@ -52,7 +52,7 @@ KelpieSSH libraries are packable where appropriate.
 | :--- | :--- | :--- | :--- |
 | `Akatsukisoft.Kelpie.Core` | `Kelpie.Core` | `0.3.2.0-alpha` | Common runtime support. |
 | `Akatsukisoft.KelpieSSH.Domain` | `KelpieSSH.Domain` | `0.1.1-alpha` | Domain models and value objects. |
-| `Akatsukisoft.KelpieSSH.Application` | `KelpieSSH.Application` | `0.4.1.0-alpha` | SSH application services and policy models. |
+| `Akatsukisoft.KelpieSSH.Application` | `KelpieSSH.Application` | `0.4.2.0-alpha` | SSH application services and policy models. |
 | `Akatsukisoft.KelpieSSH.Infrastructure` | `KelpieSSH.Infrastructure` | `0.1.3.2-alpha` | SSH.NET infrastructure implementation. |
 
 ## Direct Runtime Dependencies
@@ -112,4 +112,4 @@ KelpieMCPServer directly references SQLitePCLRaw.lib.e_sqlite3 3.53.3 to overrid
 
 Both test projects directly reference System.Net.Http 4.3.4 and System.Text.RegularExpressions 4.3.1 to replace older transitive dependencies from xunit. These references are test-only. Re-audit with NuGetAudit=true, NuGetAuditMode=all and NuGetAuditLevel=low; no warning suppression is added. Validate the loaded native engine version, authentication replay rejection, durable journal and native asset packaging before deployment.
 
-KelpieMCPTray 0.1.2.0 is the Windows management companion at bin/KelpieMCPTray.exe. It requires .NET Desktop Runtime8 x64 in addition to the server runtimes. See [management](docs/MCP_MANAGEMENT.md).
+KelpieMCPTray 0.1.3.0 is the Windows management companion at bin/KelpieMCPTray.exe. It requires .NET Desktop Runtime8 x64 in addition to the server runtimes. See [management](docs/MCP_MANAGEMENT.md).
