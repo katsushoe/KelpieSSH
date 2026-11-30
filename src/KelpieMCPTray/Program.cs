@@ -17,7 +17,9 @@ internal static class Program
         TaskScheduler.UnobservedTaskException += (_, e) => { environment.Log("Unobserved: " + e.Exception.GetType().Name); e.SetObserved(); };
         try
         {
-            if (args.Contains("--unregister-logon")) { environment.SetLogon(false); return; }
+            // The MSI calls these: AUTOSTART=1 registers this installation at logon, AUTOSTART=0 and uninstall remove it.
+            if (args.Contains("--register-logon")) { ApplyLogon(environment, true); return; }
+            if (args.Contains("--unregister-logon")) { ApplyLogon(environment, false); return; }
             if (args.Contains("--install-update") || args.Contains("--install-update-elevated"))
             {
                 using var context = new UpdateContext(environment, args);
@@ -53,6 +55,18 @@ internal static class Program
             Application.Run(tray);
         }
         catch (Exception ex) { environment.Report(ex); Environment.ExitCode = 1; }
+    }
+
+    private static void ApplyLogon(TrayEnvironment environment, bool enabled)
+    {
+        environment.SetLogon(enabled);
+        // Keep tray.json in step so the settings window shows the same state; a damaged file must not undo the registration.
+        try
+        {
+            var preferences = TrayPreferences.Load(environment.PreferencesPath);
+            if (preferences.StartAtLogon != enabled) (preferences with { StartAtLogon = enabled }).Save(environment.PreferencesPath);
+        }
+        catch (Exception e) { environment.Log("Logon preference not saved: " + e.GetType().Name); }
     }
 
     internal static string? Argument(string[] args, string name)

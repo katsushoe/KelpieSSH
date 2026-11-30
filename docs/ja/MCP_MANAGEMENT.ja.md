@@ -33,7 +33,7 @@ Windows版にはKelpieMCPServerの管理アプリKelpieMCPTrayを同梱します
 | StartAtLogon | いいえ | false | 保存時に、この導入先だけを現在ユーザーのログオン起動へ登録します。 |
 | ReleaseApiUrl | いいえ | https://api.github.com/repos/katsushoe/KelpieSSH/releases/latest | 信頼する公開の更新APIです。 |
 
-この設定はサーバーの信頼済みkelpiemcp.jsonとは別です。SSHプロファイル、秘密値、モード、許可パス、鍵、信頼基準を変更・自動承認しません。MSI削除時はこの導入先が所有するログオン登録を解除し、利用者設定は保持します。更新時は登録を保持します。トレイには既存のサーバー用ランタイムに加え、Windows x64版.NET Desktop Runtime 8が必要です。
+この設定はサーバーの信頼済みkelpiemcp.jsonとは別です。SSHプロファイル、秘密値、モード、許可パス、鍵、信頼基準を変更・自動承認しません。MSIの新規導入では、この導入先のトレイを既定でログオン時起動へ登録します。登録しない場合は、インストーラー画面の「Start the tray at Windows logon」のチェックを外すか、無人導入の`msiexec /i`へ`AUTOSTART=0`を指定します（`AUTOSTART=1`で登録）。更新時は`AUTOSTART`を指定しない限り現在の状態を保持します。MSI削除時はこの導入先が所有するログオン登録を解除し、利用者設定は保持します。トレイには既存のサーバー用ランタイムに加え、Windows x64版.NET Desktop Runtime 8が必要です。
 
 同じWindowsユーザーの同じデスクトップセッションでは、トレイは1つだけ起動します。別の配置先から設定の起動を依頼しても、実行中のトレイの設定画面を表示します。
 

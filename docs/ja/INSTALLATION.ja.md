@@ -44,7 +44,7 @@ powershell -ExecutionPolicy Bypass -File .\Install-Kelpie.ps1 -InstallDirectory 
 
 ### MSIパッケージ
 
-MSIをWindows標準バイナリ成果物とします。選んだリリースの公開ハッシュと署名情報を確認し、そのインストーラーを実行します。ZIPは補助配布です。現在のWiX定義は、`%LOCALAPPDATA%\Programs\KelpieSSH`へユーザー単位で配置し、`bin`をユーザーの`PATH`へ登録します。MSI版はWindowsの「インストールされているアプリ」で管理します。MSIを導入しても、ほかのWindowsアカウントからコマンドを呼び出せるようにはなりません。
+MSIをWindows標準バイナリ成果物とします。選んだリリースの公開ハッシュと署名情報を確認し、そのインストーラーを実行します。ZIPは補助配布です。現在のWiX定義は、`%LOCALAPPDATA%\Programs\KelpieSSH`へユーザー単位で配置し、`bin`をユーザーの`PATH`へ登録します。MSI版はWindowsの「インストールされているアプリ」で管理します。MSIを導入しても、ほかのWindowsアカウントからコマンドを呼び出せるようにはなりません。新規の対話型導入では、管理トレイをWindowsログオン時に起動するかを確認します（既定はチェックあり）。無人導入では`AUTOSTART=1`または`AUTOSTART=0`を指定します（例: `msiexec /i KelpieSSH-<version>-x64.msi /qn AUTOSTART=0`）。導入後はトレイメニューの「Windowsログオン時に自動起動」で変更できます。[管理仕様](MCP_MANAGEMENT.ja.md)を参照してください。
 
 ## コマンドの解決先を確認する
 

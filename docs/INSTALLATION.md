@@ -44,7 +44,7 @@ With `-NoPath`, invoke the executables by their full path or add that installati
 
 ### MSI package
 
-MSI is the standard Windows binary deliverable; run the selected release's installer after checking its published hash and signing information. ZIP is supplemental. The current WiX definition installs per user under `%LOCALAPPDATA%\Programs\KelpieSSH` and registers its `bin` directory in the user `PATH`. Use Windows Installed apps to manage that MSI installation. Installing an MSI does not make the commands available to other Windows accounts.
+MSI is the standard Windows binary deliverable; run the selected release's installer after checking its published hash and signing information. ZIP is supplemental. The current WiX definition installs per user under `%LOCALAPPDATA%\Programs\KelpieSSH` and registers its `bin` directory in the user `PATH`. Use Windows Installed apps to manage that MSI installation. Installing an MSI does not make the commands available to other Windows accounts. A new interactive installation asks whether to start the management tray at Windows logon (checked by default); for a silent installation pass `AUTOSTART=1` or `AUTOSTART=0`, for example `msiexec /i KelpieSSH-<version>-x64.msi /qn AUTOSTART=0`. The tray menu item "Windowsログオン時に自動起動" changes it later. See [MCP_MANAGEMENT.md](MCP_MANAGEMENT.md).
 
 ## Confirm Command Resolution
 

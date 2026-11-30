@@ -38,7 +38,7 @@
 
 | 実行ファイル | プロジェクト | バージョン | 主な責務 | 配置例 |
 | :--- | :--- | :--- | :--- | :--- |
-| `kelpie` | `src/KelpieClientCommand/KelpieClientCommand.csproj` | `0.3.17.0` | VPS 操作 CLI。初期化、プロファイル確認、診断、ログ取得、対話ログインを担当します。 | `KelpieHome/bin/kelpie.exe` |
+| `kelpie` | `src/KelpieClientCommand/KelpieClientCommand.csproj` | `0.3.18.0` | VPS 操作 CLI。初期化、プロファイル確認、診断、ログ取得、対話ログインを担当します。 | `KelpieHome/bin/kelpie.exe` |
 | `kelpiemcp` | `src/KelpieServerCommand/KelpieServerCommand.csproj` | `0.4.1.0` | MCPサーバー制御と人間専用のリモートpolicy/helper管理CLI。 | `KelpieHome/bin/kelpiemcp.exe` |
 | `KelpieMCPServer` | `src/KelpieMCPServer/KelpieMCPServer.csproj` | `0.4.1.0` | Streamable HTTP MCP サーバー本体。Codex などの MCP クライアントへ SSH 診断ツールを公開します。 | `KelpieHome/bin/mcp/KelpieMCPServer.exe` |
 | `kelpie-web-permission-helper` | `src/KelpieWebPermissionHelper/KelpieWebPermissionHelper.csproj` | `0.2.4.0` | SSH先に配置するsudo helper。Web公開ルートの操作とmanaged policy管理を行います。 | `/usr/local/libexec/kelpie/kelpie-web-permission-helper` |
@@ -319,4 +319,4 @@ KelpieMCPServerはSQLitePCLRaw.lib.e_sqlite3 3.53.3を直接参照し、Moyai.Pr
 
 両テストプロジェクトはSystem.Net.Http 4.3.4とSystem.Text.RegularExpressions 4.3.1を直接参照し、xunit経由の古い推移的依存を置き換えます。これらはテスト専用です。NuGetAudit=true、NuGetAuditMode=all、NuGetAuditLevel=lowで再監査し、警告の抑制は追加しません。実際にロードしたSQLiteの版・認証の再送拒否・永続journal・ネイティブ資産の配置を検証してから反映します。
 
-KelpieMCPTray 0.1.3.0はWindows専用の管理アプリです。bin/KelpieMCPTray.exeへ配置し、既存のサーバー用ランタイムに加えて.NET Desktop Runtime 8 x64を使用します。[管理仕様](MCP_MANAGEMENT.ja.md)を参照してください。
+KelpieMCPTray 0.1.4.0はWindows専用の管理アプリです。bin/KelpieMCPTray.exeへ配置し、既存のサーバー用ランタイムに加えて.NET Desktop Runtime 8 x64を使用します。[管理仕様](MCP_MANAGEMENT.ja.md)を参照してください。

@@ -251,11 +251,53 @@ $wxsLines += @(
 )
 
 $trayFileId = New-WixId "FileBin" "bin/KelpieMCPTray.exe"
+# Logon autostart (same idea as the Moyai/Kotodama installers): AUTOSTART=1 registers this installation's tray in the
+# user's Run key, AUTOSTART=0 removes it, and an unset AUTOSTART on upgrade keeps the current state. A fresh install
+# defaults to 1; the dialog below lets an interactive installation turn it off. Silent installs pass AUTOSTART=0|1.
 $removeTrayAction = @(
+    "    <Property Id=`"AUTOSTART`" Secure=`"yes`" />",
+    "    <SetProperty Id=`"AUTOSTART`" Value=`"1`" Before=`"CostFinalize`" Sequence=`"execute`" Condition=`"NOT AUTOSTART AND NOT Installed AND NOT WIX_UPGRADE_DETECTED`" />",
+    "    <CustomAction Id=`"RegisterTrayLogon`" FileRef=`"$trayFileId`" ExeCommand=`"--register-logon --install-root &quot;[INSTALLFOLDER].&quot;`" Execute=`"immediate`" Return=`"ignore`" />",
+    "    <CustomAction Id=`"DisableTrayLogon`" FileRef=`"$trayFileId`" ExeCommand=`"--unregister-logon --install-root &quot;[INSTALLFOLDER].&quot;`" Execute=`"immediate`" Return=`"ignore`" />",
     "    <CustomAction Id=`"UnregisterTrayLogon`" FileRef=`"$trayFileId`" ExeCommand=`"--unregister-logon --install-root &quot;[INSTALLFOLDER].&quot;`" Execute=`"immediate`" Return=`"ignore`" />",
     "    <InstallExecuteSequence>",
     "      <Custom Action=`"UnregisterTrayLogon`" Before=`"RemoveFiles`" Condition=`"REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE`" />",
-    "    </InstallExecuteSequence>"
+    "      <Custom Action=`"RegisterTrayLogon`" After=`"InstallFinalize`" Condition=`"AUTOSTART=&quot;1&quot; AND NOT REMOVE=&quot;ALL&quot;`" />",
+    "      <Custom Action=`"DisableTrayLogon`" After=`"RegisterTrayLogon`" Condition=`"AUTOSTART=&quot;0&quot; AND NOT REMOVE=&quot;ALL&quot;`" />",
+    "    </InstallExecuteSequence>",
+    "    <Property Id=`"AUTOSTARTCHOICE`" Value=`"1`" />",
+    "    <UI>",
+    # Keep a physical ListBox table; Windows Installer fills the files-in-use rows at run time.
+    "      <ListBox Property=`"KelpieListBoxTableSeed`">",
+    "        <ListItem Value=`"Reserved`" />",
+    "      </ListBox>",
+    "      <TextStyle Id=`"KelpieNormal`" FaceName=`"Segoe UI`" Size=`"9`" />",
+    "      <Property Id=`"DefaultUIFont`" Value=`"KelpieNormal`" />",
+    "      <Dialog Id=`"KelpieStartupDialog`" Width=`"370`" Height=`"170`" Title=`"KelpieSSH Setup`">",
+    "        <Control Id=`"Intro`" Type=`"Text`" X=`"15`" Y=`"15`" Width=`"340`" Height=`"40`" Text=`"KelpieSSH and the KelpieMCPServer management tray will be installed for the current user. The tray starts the MCP server.`" />",
+    "        <Control Id=`"Autostart`" Type=`"CheckBox`" X=`"15`" Y=`"65`" Width=`"340`" Height=`"18`" Property=`"AUTOSTARTCHOICE`" CheckBoxValue=`"1`" Text=`"Start the tray at Windows logon`" />",
+    "        <Control Id=`"Note`" Type=`"Text`" X=`"15`" Y=`"88`" Width=`"340`" Height=`"30`" Text=`"You can change this later from the tray menu or the tray settings.`" />",
+    "        <Control Id=`"Install`" Type=`"PushButton`" X=`"190`" Y=`"135`" Width=`"75`" Height=`"20`" Default=`"yes`" Text=`"Install`">",
+    "          <Publish Property=`"AUTOSTART`" Value=`"1`" Order=`"1`" Condition=`"AUTOSTARTCHOICE`" />",
+    "          <Publish Property=`"AUTOSTART`" Value=`"0`" Order=`"2`" Condition=`"NOT AUTOSTARTCHOICE`" />",
+    "          <Publish Event=`"EndDialog`" Value=`"Return`" Order=`"3`" />",
+    "        </Control>",
+    "        <Control Id=`"Cancel`" Type=`"PushButton`" X=`"280`" Y=`"135`" Width=`"75`" Height=`"20`" Cancel=`"yes`" Text=`"Cancel`">",
+    "          <Publish Event=`"EndDialog`" Value=`"Exit`" />",
+    "        </Control>",
+    "      </Dialog>",
+    # Windows Installer needs error, files-in-use and progress dialogs once the package has a UI.
+    "      <UIRef Id=`"WixUI_Common`" />",
+    "      <TextStyle Id=`"WixUI_Font_Title`" FaceName=`"Segoe UI`" Size=`"9`" Bold=`"yes`" />",
+    "      <TextStyle Id=`"WixUI_Font_Bigger`" FaceName=`"Segoe UI`" Size=`"12`" />",
+    "      <DialogRef Id=`"ErrorDlg`" />",
+    "      <DialogRef Id=`"FilesInUse`" />",
+    "      <DialogRef Id=`"MsiRMFilesInUse`" />",
+    "      <DialogRef Id=`"ProgressDlg`" />",
+    "      <InstallUISequence>",
+    "        <Show Dialog=`"KelpieStartupDialog`" Before=`"ExecuteAction`" Condition=`"NOT Installed AND NOT WIX_UPGRADE_DETECTED AND NOT AUTOSTART`" />",
+    "      </InstallUISequence>",
+    "    </UI>"
 )
 $packageEnd = [array]::IndexOf($wxsLines, '  </Package>')
 $wxsLines = $wxsLines[0..($packageEnd - 1)] + $removeTrayAction + $wxsLines[$packageEnd..($wxsLines.Length - 1)]
@@ -272,5 +314,5 @@ if ($null -eq $wixCommand) {
     throw "WiX CLI was not found. Install it with: dotnet tool install --global wix"
 }
 
-Invoke-Checked "wix" @("build", $wxsPath, "-arch", "x64", "-out", $msiPath)
+Invoke-Checked "wix" @("build", $wxsPath, "-arch", "x64", "-ext", "WixToolset.UI.wixext", "-out", $msiPath)
 Write-Host "MSI created: $msiPath"
