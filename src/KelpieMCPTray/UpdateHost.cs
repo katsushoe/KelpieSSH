@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using KelpieSSH.Application.Management;
@@ -34,17 +34,33 @@ internal static class UpdateHost
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(12));
         await ReleaseUpdater.VerifyAsync(installer, hash, size, timeout.Token);
         if (args.Contains("--install-update-elevated")) return await InstallAsync(environment, installer, hash, size, timeout.Token);
-        // This original-user coordinator remains outside the directory being replaced.
-        // Its elevated child performs service control and installation; restart UI here.
+        // This original-user coordinator remains outside the directory being replaced. It stops and restarts the
+        // server as the signed-in user, so the server never runs elevated; only Windows Installer is elevated.
         var exitCode = 1;
         try
         {
             await Task.Delay(1500, timeout.Token);
-            var info = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
-            AddArguments(info, environment, installer, hash, size, "--install-update-elevated");
-            using var process = Process.Start(info) ?? throw new IOException("Could not start the update worker.");
-            await process.WaitForExitAsync(timeout.Token);
-            exitCode = process.ExitCode;
+            var status = await environment.ControlAsync("status");
+            var state = McpServerStatusText.Parse(status.ExitCode, status.Output);
+            if (state == McpServerState.Unknown) throw new InvalidOperationException("Server status could not be established; update was not started.");
+            exitCode = await InstallerWorkflow.RunAsync(state == McpServerState.Running,
+                () => StopAndWaitAsync(environment, timeout.Token),
+                async () =>
+                {
+                    var info = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
+                    AddArguments(info, environment, installer, hash, size, "--install-update-elevated");
+                    using var process = Process.Start(info) ?? throw new IOException("Could not start the update worker.");
+                    try { await process.WaitForExitAsync(timeout.Token); }
+                    catch (OperationCanceledException ex) { throw new InstallerOutcomeUnknownException("Installer completion is unknown. Do not retry until Windows Installer has finished.", ex); }
+                    if (process.ExitCode == InstallerOutcomeUnknownExitCode)
+                        throw new InstallerOutcomeUnknownException("Installer completion is unknown. Do not retry until Windows Installer has finished.", new TimeoutException());
+                    return process.ExitCode;
+                },
+                async () =>
+                {
+                    var result = await environment.ControlAsync("start", "--no-tray");
+                    if (result.ExitCode != 0) throw new InvalidOperationException("The server could not restart after the update. Check its management log.");
+                });
         }
         finally
         {
@@ -57,50 +73,41 @@ internal static class UpdateHost
         return exitCode;
     }
 
+    private static async Task StopAndWaitAsync(TrayEnvironment environment, CancellationToken ct)
+    {
+        var stop = await environment.ControlAsync("stop");
+        if (stop.ExitCode != 0) throw new InvalidOperationException("Server shutdown was denied; update was not started.");
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (true)
+        {
+            var current = await environment.ControlAsync("status");
+            var state = McpServerStatusText.Parse(current.ExitCode, current.Output);
+            if (state == McpServerState.Unknown) throw new InvalidOperationException("Server shutdown could not be verified; update was not started.");
+            if (state == McpServerState.Stopped) return;
+            if (DateTime.UtcNow > deadline) throw new TimeoutException("Server shutdown timed out.");
+            await Task.Delay(500, ct);
+        }
+    }
+
+    /// <summary>Elevated worker: verifies the package once more and runs Windows Installer only.</summary>
     private static async Task<int> InstallAsync(TrayEnvironment environment, string installer, string hash, long size, CancellationToken ct)
     {
         // Hold a non-writable shared-read handle through verification and msiexec.
         using var fileLock = new FileStream(installer, FileMode.Open, FileAccess.Read, FileShare.Read);
         await ReleaseUpdater.VerifyAsync(installer, hash, size, ct);
-        var status = await environment.ControlAsync("status");
-        if (status.ExitCode != 0 || !status.Output.Contains("KelpieMCPServer:", StringComparison.Ordinal))
-            throw new InvalidOperationException("Server status could not be established; update was not started.");
-        var wasRunning = status.Output.Contains("KelpieMCPServer: running", StringComparison.Ordinal);
-        return await InstallerWorkflow.RunAsync(wasRunning,
-            async () =>
-            {
-                var stop = await environment.ControlAsync("stop");
-                if (stop.ExitCode != 0) throw new InvalidOperationException("Server shutdown was denied; update was not started.");
-                var deadline = DateTime.UtcNow.AddSeconds(30);
-                while (true)
-                {
-                    var current = await environment.ControlAsync("status");
-                    if (current.ExitCode != 0 || !current.Output.Contains("KelpieMCPServer:", StringComparison.Ordinal))
-                        throw new InvalidOperationException("Server shutdown could not be verified; update was not started.");
-                    if (!current.Output.Contains("KelpieMCPServer: running", StringComparison.Ordinal)) break;
-                    if (DateTime.UtcNow > deadline) throw new TimeoutException("Server shutdown timed out.");
-                    await Task.Delay(500, ct);
-                }
-            },
-            async () =>
-            {
-                try
-                {
-                    var result = await TrayEnvironment.RunAsync(Path.Combine(Environment.SystemDirectory, "msiexec.exe"),
-                        new[] { "/i", installer, "/passive", "/norestart", "REBOOT=ReallySuppress", "INSTALLFOLDER=" + environment.InstallRoot },
-                        TimeSpan.FromMinutes(10), killOnTimeout: false);
-                    return result.ExitCode;
-                }
-                catch (TimeoutException ex) { throw new InstallerOutcomeUnknownException("Installer completion is unknown. Do not retry until Windows Installer has finished.", ex); }
-            },
-            async () =>
-            {
-                var result = await environment.ControlAsync("start", "--no-tray");
-                if (result.ExitCode != 0) throw new InvalidOperationException("The server could not restart after the update. Check its management log.");
-            });
+        try
+        {
+            var result = await TrayEnvironment.RunAsync(Path.Combine(Environment.SystemDirectory, "msiexec.exe"),
+                new[] { "/i", installer, "/passive", "/norestart", "REBOOT=ReallySuppress", "INSTALLFOLDER=" + environment.InstallRoot },
+                TimeSpan.FromMinutes(10), killOnTimeout: false);
+            return result.ExitCode;
+        }
+        catch (TimeoutException) { return InstallerOutcomeUnknownExitCode; }
     }
-}
 
+    // ERROR_TIMEOUT, reported by the elevated worker when msiexec did not finish in time; the coordinator must not restart the server.
+    private const int InstallerOutcomeUnknownExitCode = 1460;
+}
 internal sealed class UpdateContext : ApplicationContext
 {
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 100 };

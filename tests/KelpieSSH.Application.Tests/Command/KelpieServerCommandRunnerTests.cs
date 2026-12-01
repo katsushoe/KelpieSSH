@@ -18,39 +18,72 @@ public sealed class KelpieServerCommandRunnerTests
         encoderShouldEmitUTF8Identifier: false,
         throwOnInvalidBytes: true);
 
-    [Fact]
-    public async Task StartAsync_ShouldStartWindowsServiceOnlyOnWindows()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StartAsync_ShouldStartUserProcessAndNeverTheLegacyService(bool legacyServiceRegistered)
     {
         var options = CreateOptions();
         using var output = new StringWriter();
+        using var error = new StringWriter();
         var previousOutput = Console.Out;
-        var serviceStartCalled = false;
+        var previousError = Console.Error;
+        string? startedFile = null;
         Console.SetOut(output);
+        Console.SetError(error);
 
         try
         {
             await KelpieServerCommandRunner.StartAsync(
                 options,
-                () => Task.FromResult(true),
-                () =>
-                {
-                    serviceStartCalled = true;
-                    return Task.FromResult(true);
-                });
+                () => Task.FromResult(legacyServiceRegistered),
+                (fileName, _, _) => startedFile = fileName);
         }
         finally
         {
             Console.SetOut(previousOutput);
+            Console.SetError(previousError);
         }
 
-        serviceStartCalled.Should().Be(OperatingSystem.IsWindows());
-        output.ToString().Should().Contain(OperatingSystem.IsWindows()
-            ? "Windows Service start requested: KelpieMCPServer"
-            : "KelpieMCPServer start requested.");
+        startedFile.Should().NotBeNullOrWhiteSpace();
+        output.ToString().Should().Contain("KelpieMCPServer start requested.");
+        output.ToString().Should().NotContain("Windows Service start requested");
+        if (legacyServiceRegistered && OperatingSystem.IsWindows())
+        {
+            error.ToString().Should().Contain("kelpiemcp service unregister");
+        }
+        else
+        {
+            error.ToString().Should().BeEmpty();
+        }
     }
 
     [Fact]
-    public async Task StatusAsync_ShouldPrintStoppedWhenPipeIsUnavailable()
+    public void RegisterServiceRemoved_ShouldRejectWindowsServiceRegistration()
+    {
+        using var error = new StringWriter();
+        var previousError = Console.Error;
+        var previousExitCode = Environment.ExitCode;
+        Console.SetError(error);
+
+        try
+        {
+            KelpieServerCommandRunner.RegisterServiceRemoved();
+            Environment.ExitCode.Should().Be(1);
+        }
+        finally
+        {
+            Console.SetError(previousError);
+            Environment.ExitCode = previousExitCode;
+        }
+
+        error.ToString().Should().Contain("no longer supported");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StatusAsync_ShouldPrintStoppedWhenPipeIsUnavailable(bool legacyServiceRegistered)
     {
         var options = CreateOptions();
         using var output = new StringWriter();
@@ -59,7 +92,7 @@ public sealed class KelpieServerCommandRunnerTests
 
         try
         {
-            await KelpieServerCommandRunner.StatusAsync(options, () => Task.FromResult(false));
+            await KelpieServerCommandRunner.StatusAsync(options, () => Task.FromResult(legacyServiceRegistered));
         }
         finally
         {
@@ -67,7 +100,15 @@ public sealed class KelpieServerCommandRunnerTests
         }
 
         output.ToString().Should().Contain("KelpieMCPServer: stopped");
-        output.ToString().Should().Contain("Registered as Windows service: no");
+        output.ToString().Should().NotContain("Registered as Windows service");
+        if (legacyServiceRegistered && OperatingSystem.IsWindows())
+        {
+            output.ToString().Should().Contain("Legacy Windows Service KelpieMCPServer is still registered");
+        }
+        else
+        {
+            output.ToString().Should().NotContain("Legacy Windows Service");
+        }
     }
 
     [Fact]
@@ -81,7 +122,7 @@ public sealed class KelpieServerCommandRunnerTests
 
         try
         {
-            await KelpieServerCommandRunner.StatusAsync(options, () => Task.FromResult(true));
+            await KelpieServerCommandRunner.StatusAsync(options, () => Task.FromResult(false));
         }
         finally
         {
@@ -92,11 +133,8 @@ public sealed class KelpieServerCommandRunnerTests
         output.ToString().Should().Contain("KelpieMCPServer: running");
         output.ToString().Should().Contain("MCP URL: http://127.0.0.1:45432/mcp");
         output.ToString().Should().Contain($"Control pipe: {options.ControlPipeName}");
-        output.ToString().Should().Contain(OperatingSystem.IsWindows()
-            ? "Registered as Windows service: yes"
-            : "Registered as Windows service: no");
+        output.ToString().Should().NotContain("Legacy Windows Service");
     }
-
     [Fact]
     public async Task StopAsync_ShouldSendStopToPipe()
     {

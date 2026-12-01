@@ -99,43 +99,21 @@ MCP access が不要になったら、MCP サーバーを停止します。
 kelpiemcp stop
 ```
 
-## Windowsサービスの登録方法
+## サインイン中の利用者としての実行
 
-Windows では、`KelpieMCPServer` を Windows Service として登録できます。MCP server body を Windows Service Control Manager で管理したい場合に使います。
+`KelpieMCPServer` は、サインインしている Windows ユーザーのプロセスとしてだけ動作します。`kelpiemcp start` または管理トレイから起動し、管理者権限は不要です。サーバー、制御パイプ、信頼ストアの鍵はすべてその利用者のものになるため、1つの導入先が別の利用者や別の導入先へ応答することはありません。
 
-管理者権限のターミナルでサービスを登録します。
+以前の版では、サーバーを Windows サービス（LocalSystem）として登録できました。このサービスはPC上のすべての導入先で共有され、作成された信頼ストア鍵（`dat\mcp_trusted_store.dat.key`）はSYSTEMとAdministratorsしか読めませんでした。現在のサーバーはWindowsサービスとしての起動を拒否し、`kelpiemcp start` もサービスを開始しません。
 
-```powershell
-kelpiemcp service register
-```
-
-サービス名は `KelpieMCPServer` です。登録時の startup type は自動起動で、サービス説明文も設定されます。すぐに起動するには次のコマンドを使います。
-
-```powershell
-Start-Service KelpieMCPServer
-```
-
-サービス登録状態を確認します。
-
-```powershell
-kelpiemcp service status
-```
-
-登録解除前に、実行中のサービスを停止します。
-
-```powershell
-Stop-Service KelpieMCPServer
-```
-
-管理者権限のターミナルでサービス登録を解除します。
+旧サービスの登録が残っている場合は、`kelpiemcp status` に案内が表示されます。**サーバーを動かす Windows ユーザー本人**の管理者権限のターミナルから、一度だけ次を実行して削除してください。
 
 ```powershell
 kelpiemcp service unregister
 ```
 
-サービス登録は、`--runtime-base`（コマンドの配置ディレクトリ。通常は`<KelpieHome>\bin`）、ポート、個別のディレクトリ指定をサービスの実行引数へ保存します。Kelpie home はそのコマンドディレクトリの親で、`--bin-dir`を指定した場合はそちらを優先します。通常起動と同じファイルを使うのは、指定したパスが一致する場合です。サービスの作業ディレクトリや対話ユーザーのホームから保存先を選択しません。既存登録のパスを更新する場合は、必要なディレクトリ指定を付けて再登録します。
+このコマンドはサービスを停止・削除し、この導入先の信頼ストア鍵へのアクセスを SYSTEM、Administrators、実行したアカウントに限定します。保存済みの信頼 baseline、プロファイル、設定は変更しません。その後は管理者権限なしで通常どおり起動します。
 
-既定のサービス実行アカウントはLocalSystemです。設定、プロファイル、SSH鍵、信頼ストアの対を読めることと、データ・ログを書けることを確認し、格納ディレクトリを権限のない変更から保護してください。TrustStore version 4はAES-256-GCMを使い、鍵を`dat\mcp_trusted_store.dat.key`へ保存します。Windowsの新規鍵ACLは継承を無効化し、LocalSystem、Administrators、作成アカウントにFullControlを付与します。通常読込では既存ACLを変更せず検証し、継承された権限やEveryone、Authenticated Users、Builtin Usersなど広い対象への許可を拒否します。管理者は実行アカウントへ明示的にRead権限を追加できます。通常読込にACL変更権限は不要です。旧version 2からの移行では鍵ACLを保護するため、ACL変更権限が必要です。`service register`は独自アカウントを自動設定しません。
+TrustStore version 4はAES-256-GCMを使い、鍵を`dat\mcp_trusted_store.dat.key`へ保存します。Windowsの新規鍵ACLは継承を無効化し、LocalSystem、Administrators、作成した利用者にFullControlを付与します。通常の読込では既存ACLを変更せずに検証し、継承や、Everyone・Authenticated Users・Builtin Usersなど広い主体への許可を拒否します。旧version 2の移行では引き続き鍵ACLを保護するため、ACLの変更権限が必要です。
 
 ### 信頼ストアのバックアップと復旧
 
@@ -154,7 +132,7 @@ Unixでは、新規の信頼ストア鍵を所有者だけが読み書きでき�
 
 `tests\scripts\Test-KelpieTrustStoreLauncher.ps1`は成功、早期終了、待機中・実行中のタイムアウト、試験結果不足、異なる実行アカウントを模擬検証します。`tests\scripts\Test-KelpieTrustStoreWorker.ps1`は明示的な回帰用オプションで現在のアカウントから同じ検証実行ファイルを起動し、実際のアカウント判定と、オプションなしでの拒否を確認します。SYSTEMの一時タスクではこのオプションを使いません。通常アカウントの回帰結果をLocalSystemでのアクセス成功とは扱いません。
 
-通常プロセス起動とWindows Service起動はどちらか一方を使い、同時に起動しないでください。
+MCPサーバーは導入先・利用者ごとに1つだけ起動してください。同時に動かす場合は、それぞれ別の `Server.ControlPipeName` と `--port` が必要です。
 
 ## AIクライアントの接続設定
 

@@ -170,6 +170,44 @@ public sealed class TrustStoreOperationalTests
         savedHash.Should().Be("replacement-hash");
     }
 
+    [Fact]
+    public void GrantKeyAccessToCurrentUser_ShouldHandOverAServiceOnlyKeyToTheUser()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using var fixture = new StoreFixture();
+        // The retired Windows Service created keys readable only by SYSTEM and Administrators.
+        var serviceOnly = new FileSecurity();
+        serviceOnly.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        serviceOnly.AddAccessRule(new FileSystemAccessRule(
+            new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), FileSystemRights.FullControl, AccessControlType.Allow));
+        serviceOnly.AddAccessRule(new FileSystemAccessRule(
+            new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null), FileSystemRights.FullControl, AccessControlType.Allow));
+        new FileInfo(fixture.KeyPath).SetAccessControl(serviceOnly);
+        SshProfileTrustStore.GrantKeyAccessToCurrentUser(fixture.StorePath + ".missing").Should().BeFalse();
+
+        SshProfileTrustStore.GrantKeyAccessToCurrentUser(fixture.StorePath).Should().BeTrue();
+
+        var user = WindowsIdentity.GetCurrent().User!;
+        var security = new FileInfo(fixture.KeyPath).GetAccessControl();
+        security.AreAccessRulesProtected.Should().BeTrue();
+        var userHasFullControl = false;
+        foreach (FileSystemAccessRule rule in security.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+        {
+            userHasFullControl |= rule.IdentityReference.Equals(user)
+                && rule.FileSystemRights.HasFlag(FileSystemRights.FullControl)
+                && rule.AccessControlType == AccessControlType.Allow;
+        }
+
+        userHasFullControl.Should().BeTrue();
+        SshProfileTrustStore.Load(fixture.StorePath).TryGetHash("fixture", out var hash).Should().BeTrue();
+        hash.Should().Be("original-profile");
+        File.ReadAllBytes(fixture.StorePath).Should().Equal(fixture.OriginalEnvelope);
+    }
+
     [Theory]
     [InlineData("S-1-1-0")]
     [InlineData("S-1-5-11")]

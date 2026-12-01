@@ -99,44 +99,21 @@ Stop the MCP server when you no longer need MCP access:
 kelpiemcp stop
 ```
 
-## Windows Service Registration
+## Running as the Signed-In User
 
-On Windows, you can register `KelpieMCPServer` as a Windows Service when you want the MCP server body to be managed by Windows Service Control Manager.
+`KelpieMCPServer` runs only as a process of the signed-in Windows user. Start it with `kelpiemcp start` or the management tray; no administrator rights are required. The server, its control pipe, and the trust-store key all belong to that user, so one installation never serves another user or another installation.
 
-Open a terminal running as administrator and register the service:
+Earlier versions could register the server as a Windows Service (LocalSystem). That service was shared by every installation on the PC, and the trust-store key it created (`dat\mcp_trusted_store.dat.key`) could be read only by SYSTEM and Administrators. The server now refuses to start as a Windows Service, and `kelpiemcp start` never starts one.
 
-```powershell
-kelpiemcp service register
-```
-
-The service is registered as `KelpieMCPServer` with automatic startup and a service description. Start it immediately with:
-
-```powershell
-Start-Service KelpieMCPServer
-```
-
-Check the service registration state:
-
-```powershell
-kelpiemcp service status
-```
-
-Stop the running service before unregistering it:
-
-```powershell
-Stop-Service KelpieMCPServer
-```
-
-Unregister the service from a terminal running as administrator:
+If a legacy registration remains, `kelpiemcp status` reports it. Remove it once from a terminal running as administrator **as the Windows user who runs the server**:
 
 ```powershell
 kelpiemcp service unregister
 ```
 
-The service registration stores `--runtime-base` (the command directory, normally `<KelpieHome>\bin`), the port, and any explicit directory overrides in the service binary command line. Kelpie home is the parent of that command directory; `--bin-dir` takes precedence. The service uses the same files as normal startup only when those paths agree. The service working directory and interactive user's home do not select the data directory. Register again with the intended overrides to update an existing registration.
+The command stops and deletes the service, then restricts the trust-store key of this installation to SYSTEM, Administrators, and the account that ran the command. It does not change the stored trust baseline, profiles, or configuration. Afterward, start the server normally without administrator rights.
 
-The default service identity is LocalSystem. Ensure that identity can read configuration, profiles, SSH keys, and the trust-store pair, and can write data and logs. Protect the containing directories from unauthorized changes. TrustStore version 4 uses AES-256-GCM and stores its key in `dat\mcp_trusted_store.dat.key`. New Windows key ACLs disable inheritance and grant FullControl to LocalSystem, Administrators, and the creating identity. Normal reads validate the existing ACL without changing it: inheritance and access grants to broad principals such as Everyone, Authenticated Users, or Builtin Users are rejected. Administrators may explicitly grant a runtime identity Read access; normal reads do not require permission to change the ACL. Legacy version 2 migration still protects the key ACL and requires permission to change it. A separate service account is not configured automatically by `service register`.
-
+TrustStore version 4 uses AES-256-GCM and stores its key in `dat\mcp_trusted_store.dat.key`. New Windows key ACLs disable inheritance and grant FullControl to LocalSystem, Administrators, and the creating user. Normal reads validate the existing ACL without changing it: inheritance and access grants to broad principals such as Everyone, Authenticated Users, or Builtin Users are rejected. Legacy version 2 migration still protects the key ACL and requires permission to change it.
 On Unix, new trust-store keys are created with owner read/write permissions (`0600`, subject to the process umask). Loading or saving an existing store restricts its key to `0600` before reading it. If the process cannot inspect or restrict key permissions, the operation fails without replacing the store or generating a replacement key.
 
 ### Trust-Store Backup and Recovery
@@ -154,8 +131,7 @@ The temporary task starts the .NET 8 probe executable directly. It does not star
 
 `tests\scripts\Test-KelpieTrustStoreLauncher.ps1` simulates task success, early exit, queued/running timeout, missing case results, and an incorrect identity. `tests\scripts\Test-KelpieTrustStoreWorker.ps1` runs the same standalone probe under the current identity with an explicit regression option, records that actual identity, and checks rejection without the option. The scheduled SYSTEM task never enables that option. Regression results are not proof of LocalSystem access.
 
-Use either normal process startup or Windows Service startup for one MCP server instance; do not run both at the same time.
-
+Run one MCP server instance per installation and user. Each running instance needs its own `Server.ControlPipeName` and `--port`.
 ## AI Client Connection Settings
 
 The default Streamable HTTP MCP endpoint is:

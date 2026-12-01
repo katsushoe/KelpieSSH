@@ -45,16 +45,21 @@ KpLogSetup.Configure(
     "kelpiemcp");
 KpLog.Info("KelpieMCPServer starting.");
 
+// KelpieMCPServer runs only as a process of the signed-in user. A legacy service registration would run it
+// under another identity shared by every installation, so refuse instead of serving from that identity.
+if (Microsoft.Extensions.Hosting.WindowsServices.WindowsServiceHelpers.IsWindowsService())
+{
+    KpLog.Err("KelpieMCPServer was started as a Windows Service, which is no longer supported. Remove it with: kelpiemcp service unregister");
+    Environment.ExitCode = 3;
+    return;
+}
+
 try
 {
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
     Args = args,
     ContentRootPath = AppContext.BaseDirectory,
-});
-builder.Host.UseWindowsService(options =>
-{
-    options.ServiceName = "KelpieMCPServer";
 });
 
 builder.Configuration.Sources.Clear();

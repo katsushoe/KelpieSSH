@@ -17,7 +17,7 @@ For MCP callable tool details, see [MCP_COMMANDS.md](MCP_COMMANDS.md).
 | [MCP profile trust](#mcp-profile-trust) | `kelpiemcp profile add <profile>`, `kelpiemcp profile reload <profile> [--approve-privilege-expansion]`, `kelpiemcp profile revoke <profile>`, `kelpiemcp profile-capabilities [profile]` | Add, reload, revoke, and inspect trusted SSH profile baselines. |
 | [Human web policy administration](#human-web-policy-administration) | `kelpiemcp web-policy list`, `add`, `remove`, `apply`, `rollback` | Remotely inspect or interactively change the selected VPS helper policy. |
 | [Human helper update](#human-helper-update) | `kelpiemcp helper update <profile> <local-artifact>` | Upload and atomically replace the fixed privileged helper through a human-only workflow. |
-| [MCP Windows Service](#mcp-windows-service) | `kelpiemcp service register`, `kelpiemcp service unregister`, `kelpiemcp service status` | Register, unregister, and inspect the Windows Service entry. |
+| [Legacy MCP Windows Service](#legacy-mcp-windows-service) | `kelpiemcp service unregister`, `kelpiemcp service status` | Remove and inspect a Windows Service registration left by an earlier version. |
 | [MCP password session](#mcp-password-session) | `kelpiemcp password`, `kelpiemcp forget`, `kelpiemcp login`, `kelpiemcp logout` | Store or clear an SSH password in the running MCP server session. |
 | [MCP secret session](#mcp-secret-session) | `kelpiemcp secret put`, `kelpiemcp secret list`, `kelpiemcp secret forget` | Store, list, or clear short-lived secret file payloads in the running MCP server session. |
 | [MCP environment session](#mcp-environment-session) | `kelpiemcp env put`, `kelpiemcp env list`, `kelpiemcp env forget`, `kelpiemcp env clear` | Store, list, or clear short-lived environment overrides in the running MCP server session. |
@@ -80,9 +80,8 @@ Commands in this group:
 
 #### `kelpiemcp start`
 
-Starts the local MCP server.
-On Windows, if `KelpieMCPServer` is registered as a Windows Service, this command starts the Windows Service. Run it from a terminal running as administrator in that case.
-Otherwise, it starts a normal local process.
+Starts the local MCP server as a process of the signed-in Windows user. No administrator rights are required.
+`KelpieMCPServer` no longer runs as a Windows Service. If a service registration from an earlier version remains, this command does not start it; it prints a notice on standard error and starts the user process. Remove the registration once with [`kelpiemcp service unregister`](#kelpiemcp-service-unregister).
 During startup, `KelpieMCPServer` verifies the MCP server configuration file and SSH profile file hashes against the protected trust store.
 On Windows, the version 3 trust store keeps the AES-256 data key inside the single-file envelope protected with DPAPI `CurrentUser`. Only processes running as the same Windows account can decrypt it. The format version and key-protection identifier are authenticated as AES-GCM associated data. Writes are serialized across processes and committed through a flushed temporary file and atomic replacement. A valid version 2 store and its `.key` file are migrated once; the legacy key is deleted only after the version 3 file is reread successfully.
 
@@ -102,17 +101,17 @@ Example after intentionally editing MCP server configuration:
 kelpiemcp start --reload-config
 ```
 
-Example when the Windows Service is registered:
+Example:
 
 ```text
-Windows Service start requested: KelpieMCPServer
+KelpieMCPServer start requested.
 ```
 
 Return value:
 
 - Exit code `0` when the start request is accepted.
-- Standard output reports whether a Windows Service start was requested, a local process was started, or the MCP server was already running.
-- Standard error contains startup failures, including service-control failures.
+- Standard output reports whether a local process was started or the MCP server was already running.
+- Standard error contains startup failures and the notice about a remaining legacy Windows Service registration.
 - The MCP server holds an operating-system named mutex derived from `Server.ControlPipeName` for its lifetime. A second process using the same control pipe fails startup immediately instead of waiting for named-pipe creation.
 - If the protected trust store cannot be decrypted or authenticated, including when it belongs to another Windows user, the MCP server startup fails without overwriting it. An administrator must preserve the failed store for diagnosis, verify `kelpiemcp.json` and all profile files, explicitly reinitialize the store, and reapprove profiles.
 - If the `kelpiemcp.json` hash differs from the trust store during normal startup, the MCP server startup fails.
@@ -176,7 +175,7 @@ Safety notes:
 
 #### `kelpiemcp status`
 
-Shows whether the local MCP server is running. The output also shows whether `KelpieMCPServer` is registered as a Windows Service.
+Shows whether the local MCP server is running. When a Windows Service registration from an earlier version remains, the output adds a notice asking to remove it.
 
 ```powershell
 kelpiemcp status
@@ -189,20 +188,19 @@ KelpieMCPServer: running
 MCP URL: http://127.0.0.1:45432/mcp
 Health URL: http://127.0.0.1:45432/health
 Control pipe: KelpieMCPServer.Control
-Registered as Windows service: yes
 ```
 
-Stopped example:
+Stopped example with a remaining legacy registration:
 
 ```text
 KelpieMCPServer: stopped
-Registered as Windows service: yes
+Legacy Windows Service KelpieMCPServer is still registered. KelpieMCPServer now runs only as a user process; stop and remove the service from an administrator terminal: kelpiemcp service unregister
 ```
 
 Return value:
 
 - Exit code `0` when status is printed.
-- Standard output contains MCP process status, endpoint URLs when running, control pipe name when available, and Windows Service registration state.
+- Standard output contains MCP process status, endpoint URLs when running, control pipe name when available, and the legacy service notice when applicable.
 
 Return value sample:
 
@@ -432,51 +430,18 @@ Safety notes:
 
 - This is a local read-only command. It may reveal profile names, but it does not print secrets or profile file contents.
 
-### MCP Windows Service
+### Legacy MCP Windows Service
 
-Register, unregister, and inspect the Windows Service entry for KelpieMCPServer.
+`KelpieMCPServer` runs only as a process of the signed-in user. Earlier versions could register it as a Windows Service, which ran under another account, was shared by every installation on the PC, and created an MCP trust store key that the user could not read. These commands remove such a registration and inspect it. `kelpiemcp service register` is no longer available; it exits with code `1`.
 
 Commands in this group:
 
-- [`kelpiemcp service register`](#kelpiemcp-service-register)
 - [`kelpiemcp service unregister`](#kelpiemcp-service-unregister)
 - [`kelpiemcp service status`](#kelpiemcp-service-status)
 
-#### `kelpiemcp service register`
-
-Registers `KelpieMCPServer` as an automatic-start Windows Service and sets its service description. Run from a terminal running as administrator.
-
-```powershell
-kelpiemcp service register
-```
-
-Return value:
-
-- Exit code `0` when Windows Service registration succeeds.
-- Standard output contains the service-control result.
-- Standard error contains Windows Service registration errors.
-
-Return value sample:
-
-```json
-{
-  "exitCode": 0,
-  "stdout": "<command-specific terminal output>",
-  "stderr": ""
-}
-```
-
-Execution result sample:
-
-The terminal execution result is represented by the return value sample above: process exit code, standard output, and standard error.
-
-Safety notes:
-
-- Do not include real host names, user names, secrets, production paths, or customer data in committed examples.
-
 #### `kelpiemcp service unregister`
 
-Unregisters the `KelpieMCPServer` Windows Service. Stop the service before unregistering it. Run from a terminal running as administrator.
+Stops and unregisters the legacy `KelpieMCPServer` Windows Service, then restricts the MCP trust store key (`dat/mcp_trusted_store.dat.key`) of this installation to SYSTEM, Administrators, and the current user. Run it once from a terminal running as administrator **as the Windows user who runs KelpieMCPServer**, because the key is handed over to the account that runs the command. When no service is registered, only the key handover runs. Afterward, start the server with `kelpiemcp start` or the management tray without administrator rights.
 
 ```powershell
 kelpiemcp service unregister
@@ -484,9 +449,9 @@ kelpiemcp service unregister
 
 Return value:
 
-- Exit code `0` when Windows Service unregistration succeeds.
-- Standard output contains the service-control result.
-- Standard error contains Windows Service unregistration errors.
+- Exit code `0` when the service was removed or was not registered and the key handover succeeded or no key exists yet.
+- Standard output contains the service-control result and the account that received key access.
+- Standard error contains service-control errors, or the key-handover error when the command did not run elevated.
 
 Return value sample:
 
@@ -508,7 +473,7 @@ Safety notes:
 
 #### `kelpiemcp service status`
 
-Shows whether the `KelpieMCPServer` Windows Service is registered.
+Shows whether a legacy `KelpieMCPServer` Windows Service is still registered.
 
 ```powershell
 kelpiemcp service status
@@ -2493,4 +2458,4 @@ Bounded SSH uses matching start and completion frames to isolate fixed-command o
 
 ## Windows management tray and user preferences
 
-`kelpiemcp tray` starts the notification-area manager; `kelpiemcp settings` opens settings. `--no-tray` suppresses automatic UI launch during interactive startup. Session0 services do not display UI. Non-secret startup/update/source preferences are stored separately per user and installation. SSH trust and MCP tool authorization are unchanged. See [management specifications](docs/MCP_MANAGEMENT.md) for keys, initial values and failure behavior.
+`kelpiemcp tray` starts the notification-area manager; `kelpiemcp settings` opens settings. `--no-tray` suppresses automatic UI launch during interactive startup. The server runs as a process of the signed-in user; starting and stopping it does not require administrator rights. Non-secret startup/update/source preferences are stored separately per user and installation. SSH trust and MCP tool authorization are unchanged. See [management specifications](docs/MCP_MANAGEMENT.md) for keys, initial values and failure behavior.
