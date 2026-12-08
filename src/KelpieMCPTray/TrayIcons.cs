@@ -14,13 +14,15 @@ internal static class TrayIcons
     private static readonly Icon Base = Load(SystemInformation.SmallIconSize);
     private static readonly Icon RunningIcon = WithBadge(Color.FromArgb(46, 204, 64));
     private static readonly Icon StoppedIcon = WithBadge(Color.FromArgb(150, 150, 150));
+    private static readonly Icon UnknownIcon = WithBadge(Color.FromArgb(240, 173, 40));
 
     /// <summary>Returns the shared tray icon for a server state; the instances live for the process lifetime.</summary>
     internal static Icon For(McpServerState state) => state switch
     {
         McpServerState.Running => RunningIcon,
         McpServerState.Stopped => StoppedIcon,
-        _ => Base,
+        // Unknown keeps an amber dot, like the menu light, instead of dropping the dot.
+        _ => UnknownIcon,
     };
 
     private static readonly Image RunningLed = CreateLed(Color.FromArgb(46, 204, 64));

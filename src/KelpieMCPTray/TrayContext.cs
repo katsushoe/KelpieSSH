@@ -25,6 +25,14 @@ internal sealed class TrayContext : ApplicationContext
     private readonly System.Windows.Forms.Timer timer;
     private readonly EventWaitHandle settingsSignal;
     private readonly HttpClient client = new() { Timeout = TimeSpan.FromSeconds(20) };
+    // Periodic status check, as in the Itoguruma and Moyai trays: a short /health probe keeps the light current
+    // even after a check fails once, without starting the management command every time.
+    private readonly System.Windows.Forms.Timer pollTimer = new() { Interval = (int)McpServerHealth.PollInterval.TotalMilliseconds };
+    private readonly HttpClient healthClient = new(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
+    { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 65536 };
+    private bool pollInFlight;
+    private int statusRevision;
+    private string? lastPollFailure;
     private SettingsForm? settingsForm;
     private AboutForm? aboutForm;
     private StatusForm? statusForm;
@@ -60,12 +68,15 @@ internal sealed class TrayContext : ApplicationContext
         icon = new NotifyIcon { Text = Title, Icon = TrayIcons.For(McpServerState.Unknown), ContextMenuStrip = menu, Visible = true };
         icon.DoubleClick += (_, _) => OpenSettings();
         this.settingsSignal = settingsSignal;
+        pollTimer.Tick += async (_, _) => await PollStatus();
         timer = new System.Windows.Forms.Timer { Interval = 500 };
         timer.Tick += async (_, _) =>
         {
             if (settingsSignal.WaitOne(0)) OpenSettings();
             if (!firstTick) return;
             firstTick = false;
+            // Start polling first, so a startup check that fails once is corrected by the next poll.
+            pollTimer.Start();
             if (showSettings) OpenSettings();
             TrayPreferences preferences;
             try { preferences = TrayPreferences.Load(environment.PreferencesPath); }
@@ -118,6 +129,7 @@ internal sealed class TrayContext : ApplicationContext
     {
         if (busy) return;
         busy = true;
+        statusRevision++;
         try
         {
             serverStatusItem.Text = "MCPサーバー: 確認中...";
@@ -136,6 +148,45 @@ internal sealed class TrayContext : ApplicationContext
             if (notify || showDetails) environment.Report(e);
         }
         finally { busy = false; }
+    }
+
+    private async Task PollStatus()
+    {
+        if (busy || pollInFlight) return;
+        pollInFlight = true;
+        var revision = statusRevision;
+        try
+        {
+            var state = await ProbeHealth();
+            // A menu action or an explicit check started meanwhile owns the display; drop this result.
+            if (busy || revision != statusRevision) return;
+            ShowState(state, McpServerStatusText.Configuration(state, ServerStartedUtc(), ConfigurationWrittenUtc()));
+            lastPollFailure = null;
+        }
+        catch (Exception e)
+        {
+            // Log a repeated failure only once until the poll succeeds or fails differently.
+            var failure = e.GetType().Name;
+            if (failure != lastPollFailure) environment.Log("Status poll: " + failure);
+            lastPollFailure = failure;
+        }
+        finally { pollInFlight = false; }
+    }
+
+    private async Task<McpServerState> ProbeHealth()
+    {
+        var uri = McpServerHealth.HealthUri;
+        using var timeout = new CancellationTokenSource(McpServerHealth.ProbeTimeout);
+        try
+        {
+            using var response = await healthClient.GetAsync(uri, timeout.Token);
+            var body = await response.Content.ReadAsStringAsync(timeout.Token);
+            return McpServerHealth.Classify((int)response.StatusCode, body, ServerStartedUtc() is not null);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        {
+            return McpServerHealth.Classify(null, null, ServerStartedUtc() is not null);
+        }
     }
 
     private void ShowDetails(McpServerState state, McpConfigurationState configuration, DateTimeOffset? started, CommandOutcome result)
@@ -294,7 +345,7 @@ internal sealed class TrayContext : ApplicationContext
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { timer.Stop(); timer.Dispose(); settingsForm?.Dispose(); aboutForm?.Dispose(); statusForm?.Dispose(); icon.Visible = false; icon.Dispose(); menu.Dispose(); client.Dispose(); }
+        if (disposing) { timer.Stop(); timer.Dispose(); pollTimer.Stop(); pollTimer.Dispose(); healthClient.Dispose(); settingsForm?.Dispose(); aboutForm?.Dispose(); statusForm?.Dispose(); icon.Visible = false; icon.Dispose(); menu.Dispose(); client.Dispose(); }
         base.Dispose(disposing);
     }
 }
