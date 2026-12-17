@@ -74,6 +74,31 @@ public sealed class NamedPipeShutdownServiceTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_ShouldStopEvenWhenTheCallerLeavesBeforeTheAnswer()
+    {
+        var lifetime = new FakeHostApplicationLifetime();
+        var pipeName = "KelpieTest." + Guid.NewGuid().ToString("N");
+        using var service = new NamedPipeShutdownService(
+            lifetime,
+            NullLogger<NamedPipeShutdownService>.Instance,
+            new KelpieServerControlOptions(pipeName),
+            CreateProfileCatalog(),
+            new InMemorySshPasswordSessionStore(),
+            CreateSshCommandService());
+
+        await service.StartAsync(CancellationToken.None);
+        await SendWithoutReadingAsync(pipeName, "stop");
+        for (var index = 0; index < 300 && !lifetime.StopRequested; index++)
+        {
+            await Task.Delay(10);
+        }
+
+        await service.StopAsync(CancellationToken.None);
+
+        lifetime.StopRequested.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task ExecuteAsync_ShouldReportWindowsServiceModeInPingResponse()
     {
         var lifetime = new FakeHostApplicationLifetime();
@@ -621,6 +646,26 @@ public sealed class NamedPipeShutdownServiceTests
 
         using var reader = new StreamReader(pipe);
         return await reader.ReadLineAsync(cancellationTokenSource.Token);
+    }
+
+    // Sends a command and disconnects without reading the answer, as a caller that gave up waiting does.
+    private static async Task SendWithoutReadingAsync(string pipeName, string command)
+    {
+        await using var pipe = new NamedPipeClientStream(
+            ".",
+            pipeName,
+            PipeDirection.InOut,
+            PipeOptions.Asynchronous,
+            TokenImpersonationLevel.Identification);
+
+        using var cancellationTokenSource = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await pipe.ConnectAsync(cancellationTokenSource.Token);
+        var writer = new StreamWriter(pipe)
+        {
+            AutoFlush = true,
+        };
+        await writer.WriteLineAsync(command);
+        await writer.FlushAsync(cancellationTokenSource.Token);
     }
 
     private static async Task<string?> SendControlCommandWithBodyAsync(string pipeName, string command, string body)
