@@ -117,9 +117,22 @@ public sealed class NamedPipeShutdownService : BackgroundService
                     {
                         KpLog.Info("Stop command received.");
                         _logger.LogInformation("Stop command received.");
-                        await writer.WriteLineAsync("stopping");
-                        await writer.FlushAsync(stoppingToken);
-                        _applicationLifetime.StopApplication();
+                        try
+                        {
+                            await writer.WriteLineAsync("stopping");
+                            await writer.FlushAsync(stoppingToken);
+                        }
+                        catch (IOException ex)
+                        {
+                            // The stop was accepted; a caller that stopped waiting must not keep the server running.
+                            KpLog.Debug("Stop response could not be delivered; stopping anyway.");
+                            _logger.LogDebug(ex, "Stop response could not be delivered; stopping anyway.");
+                        }
+                        finally
+                        {
+                            _applicationLifetime.StopApplication();
+                        }
+
                         return;
                     }
 

@@ -14,6 +14,13 @@ namespace KelpieServerCommand;
 public static class KelpieServerCommandRunner
 {
     private static readonly TimeSpan PipeConnectionTimeout = TimeSpan.FromMilliseconds(300);
+
+    /// <summary>
+    /// How long start, stop and status wait for the server's answer once the pipe is connected. The short connection
+    /// timeout keeps "not running" quick, but a busy server can take longer than that to answer; giving up early made
+    /// <c>kelpiemcp stop</c> report "not running" while the server was still up.
+    /// </summary>
+    internal static readonly TimeSpan ControlResponseTimeout = TimeSpan.FromSeconds(5);
     private static readonly UTF8Encoding ControlPipeEncoding = new(
         encoderShouldEmitUTF8Identifier: false,
         throwOnInvalidBytes: true);
@@ -33,7 +40,7 @@ public static class KelpieServerCommandRunner
         Func<Task<bool>>? legacyWindowsServiceExistsAsync = null,
         Action<string, string, string>? startServerProcess = null)
     {
-        if (await SendControlCommandAsync(options.ControlPipeName, "ping", PipeConnectionTimeout))
+        if (await SendControlCommandAsync(options.ControlPipeName, "ping", PipeConnectionTimeout, ControlResponseTimeout))
         {
             KpLog.Info("KelpieMCPServer is already running.");
             Console.WriteLine("KelpieMCPServer is already running.");
@@ -73,7 +80,8 @@ public static class KelpieServerCommandRunner
         var response = await SendControlCommandWithResponseAsync(
             options.ControlPipeName,
             "stop",
-            PipeConnectionTimeout);
+            PipeConnectionTimeout,
+            responseTimeout: ControlResponseTimeout);
         if (string.Equals(response, "stopping", StringComparison.OrdinalIgnoreCase))
         {
             KpLog.Info("KelpieMCPServer stop requested.");
@@ -102,7 +110,8 @@ public static class KelpieServerCommandRunner
         var response = await SendControlCommandWithResponseAsync(
             options.ControlPipeName,
             "ping",
-            PipeConnectionTimeout);
+            PipeConnectionTimeout,
+            responseTimeout: ControlResponseTimeout);
 
         var status = ParsePingResponse(response);
         if (status.IsRunning)
@@ -768,9 +777,10 @@ public static class KelpieServerCommandRunner
     private static async Task<bool> SendControlCommandAsync(
         string pipeName,
         string command,
-        TimeSpan timeout)
+        TimeSpan timeout,
+        TimeSpan? responseTimeout = null)
     {
-        var response = await SendControlCommandWithResponseAsync(pipeName, command, timeout);
+        var response = await SendControlCommandWithResponseAsync(pipeName, command, timeout, responseTimeout: responseTimeout);
         return response is not null;
     }
 
@@ -778,7 +788,8 @@ public static class KelpieServerCommandRunner
         string pipeName,
         string command,
         TimeSpan timeout,
-        Action<ControlPipeFailure>? reportFailure = null)
+        Action<ControlPipeFailure>? reportFailure = null,
+        TimeSpan? responseTimeout = null)
     {
         try
         {
@@ -789,9 +800,14 @@ public static class KelpieServerCommandRunner
                 PipeOptions.Asynchronous,
                 TokenImpersonationLevel.Identification);
 
-            using var cancellationTokenSource = new CancellationTokenSource(timeout);
-            await pipe.ConnectAsync(cancellationTokenSource.Token);
+            using (var connectCancellation = new CancellationTokenSource(timeout))
+            {
+                await pipe.ConnectAsync(connectCancellation.Token);
+            }
 
+            // The exchange gets its own timer. Reusing the connection timer let it expire just after a slow (cold
+            // process) connection, so the command was sent but the caller gave up and reported "not running".
+            using var cancellationTokenSource = new CancellationTokenSource(responseTimeout ?? timeout);
             var writer = new StreamWriter(pipe, ControlPipeEncoding)
             {
                 AutoFlush = true,

@@ -158,6 +158,57 @@ public sealed class KelpieServerCommandRunnerTests
     }
 
     [Fact]
+    public async Task StopAsync_ShouldWaitForAServerThatAnswersSlowly()
+    {
+        // The server answered stop in more than 300 ms on a real machine; the command must not report "not running".
+        var options = CreateOptions();
+        using var output = new StringWriter();
+        var previousOutput = Console.Out;
+        var serverTask = RunSingleResponsePipeAsync(options.ControlPipeName, "stop", "stopping", TimeSpan.FromSeconds(1));
+        Console.SetOut(output);
+
+        try
+        {
+            await KelpieServerCommandRunner.StopAsync(options);
+        }
+        finally
+        {
+            Console.SetOut(previousOutput);
+        }
+
+        await serverTask;
+        output.ToString().Should().Contain("KelpieMCPServer stop requested.");
+    }
+
+    [Fact]
+    public async Task StatusAsync_ShouldWaitForAServerThatAnswersSlowly()
+    {
+        var options = CreateOptions();
+        using var output = new StringWriter();
+        var previousOutput = Console.Out;
+        var serverTask = RunSingleResponsePipeAsync(options.ControlPipeName, "ping", "pong;windowsService=false", TimeSpan.FromSeconds(1));
+        Console.SetOut(output);
+
+        try
+        {
+            await KelpieServerCommandRunner.StatusAsync(options, () => Task.FromResult(false));
+        }
+        finally
+        {
+            Console.SetOut(previousOutput);
+        }
+
+        await serverTask;
+        output.ToString().Should().Contain("KelpieMCPServer: running");
+    }
+
+    [Fact]
+    public void ControlResponseTimeout_ShouldBeLongerThanTheConnectionTimeout()
+    {
+        KelpieServerCommandRunner.ControlResponseTimeout.Should().Be(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
     public async Task PasswordAsync_ShouldSendPasswordToPipe()
     {
         var options = CreateOptions();
@@ -630,7 +681,11 @@ public sealed class KelpieServerCommandRunnerTests
         };
     }
 
-    private static async Task RunSingleResponsePipeAsync(string pipeName, string expectedRequest, string response)
+    private static async Task RunSingleResponsePipeAsync(
+        string pipeName,
+        string expectedRequest,
+        string response,
+        TimeSpan responseDelay = default)
     {
         await using var pipe = new NamedPipeServerStream(
             pipeName,
@@ -648,6 +703,11 @@ public sealed class KelpieServerCommandRunnerTests
 
         var request = await reader.ReadLineAsync();
         request.Should().Be(expectedRequest);
+        if (responseDelay > TimeSpan.Zero)
+        {
+            await Task.Delay(responseDelay);
+        }
+
         await writer.WriteLineAsync(response);
         await writer.FlushAsync();
     }
