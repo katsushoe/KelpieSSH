@@ -131,3 +131,4 @@ When updating `README.md`, update `README.ja.md` in the same change, and keep bo
 ## MCP management tray
 
 - [Windows tray and settings](docs/MCP_MANAGEMENT.md), [Japanese guide](docs/ja/MCP_MANAGEMENT.ja.md), [ADR-0016](docs/adr/ADR-0016-MCP-TRAY-UPDATE.md), [Japanese decision](docs/ja/ADR-0016-MCP-TRAY-UPDATE.ja.md); user-process-only server: [ADR-0017](docs/adr/ADR-0017-MCP-USER-PROCESS.md), [Japanese decision](docs/ja/ADR-0017-MCP-USER-PROCESS.ja.md).
+- Privileged access: terminal account separation [ADR-0018](docs/adr/ADR-0018-TERMINAL-ACCOUNT-SEPARATION.md) ([Japanese](docs/ja/ADR-0018-TERMINAL-ACCOUNT-SEPARATION.ja.md)), profile-declared maintenance operations [ADR-0019](docs/adr/ADR-0019-PROFILE-DECLARED-MAINTENANCE.md) ([Japanese](docs/ja/ADR-0019-PROFILE-DECLARED-MAINTENANCE.ja.md)).

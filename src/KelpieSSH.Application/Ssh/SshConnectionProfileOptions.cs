@@ -110,6 +110,11 @@ public sealed class SshConnectionProfileOptions
     public SshConnectionTerminalOptions Terminal { get; set; } = new();
 
     /// <summary>
+    /// Gets or sets the profile-declared privileged maintenance targets.
+    /// </summary>
+    public SshConnectionMaintenanceOptions Maintenance { get; set; } = new();
+
+    /// <summary>
     /// Creates a validated connection profile.
     /// </summary>
     /// <param name="baseDirectory">The base directory used to resolve relative private key paths.</param>
@@ -178,6 +183,7 @@ public sealed class SshConnectionProfileOptions
             WebPublicSites = selectedUser.WebPublicSites,
             Services = services,
             TerminalEnabled = (Terminal ?? throw new InvalidOperationException("Terminal settings cannot be null.")).Enabled,
+            Maintenance = ValidateMaintenance(Maintenance),
             Roles = selectedUser.Roles,
             Users = users,
         };
@@ -912,6 +918,13 @@ public sealed class SshConnectionProfileOptions
             EnvironmentValues = ReadOptionalElement(userElement, "EnvironmentValues"),
             WebPublicSites = ReadOptionalElement(userElement, "WebPublicSites"),
         };
+    }
+
+    private static SshConnectionMaintenanceOptions ValidateMaintenance(SshConnectionMaintenanceOptions? options)
+    {
+        var maintenance = options ?? throw new InvalidOperationException("Maintenance settings cannot be null.");
+        maintenance.Validate();
+        return maintenance;
     }
 
     private static SshConnectionServices ReadServices(SshConnectionServicesOptions? options)

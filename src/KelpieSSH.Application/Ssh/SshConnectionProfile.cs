@@ -120,6 +120,11 @@ public sealed class SshConnectionProfile
     public bool TerminalEnabled { get; init; } = true;
 
     /// <summary>
+    /// Gets the profile-declared privileged maintenance targets.
+    /// </summary>
+    public SshConnectionMaintenanceOptions Maintenance { get; init; } = new();
+
+    /// <summary>
     /// Gets the selectable users for this profile.
     /// </summary>
     public IReadOnlyCollection<SshConnectionUser> Users { get; init; } = [];
@@ -164,6 +169,7 @@ public sealed class SshConnectionProfile
             WebPublicSites = user.WebPublicSites,
             Services = Services,
             TerminalEnabled = TerminalEnabled,
+            Maintenance = Maintenance,
             Users = Users,
         };
     }

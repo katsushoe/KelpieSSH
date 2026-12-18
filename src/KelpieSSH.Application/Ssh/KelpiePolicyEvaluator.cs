@@ -121,6 +121,8 @@ public sealed class KelpiePolicyEvaluator
             "pkg_remove" => KelpiePolicyNames.AllowRemovePackage,
             "certbot_check_install" => KelpiePolicyNames.AllowListPackage,
             "certbot_install" => KelpiePolicyNames.AllowInstallPackage,
+            MaintenanceCommandProvider.RpmInspectCommand => KelpiePolicyNames.AllowListPackage,
+            MaintenanceCommandProvider.RpmInstallCommand => KelpiePolicyNames.AllowInstallPackage,
             _ => null,
         };
     }

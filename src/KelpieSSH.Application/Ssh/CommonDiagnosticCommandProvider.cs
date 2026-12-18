@@ -1533,13 +1533,18 @@ fi
 
 find_depth=$((depth + 1))
 entries=0
+symlinks=0
 bytes_total=0
 : > "$list_path"
 
 while IFS= read -r path; do
     [ "$entries" -ge "$limit" ] && break
-    [ -f "$path" ] || continue
-    [ -L "$path" ] && continue
+    # Symbolic links are archived as links (not followed) so CLI links and unit aliases can be restored.
+    if [ -L "$path" ]; then
+        symlinks=$((symlinks + 1))
+    elif [ ! -f "$path" ]; then
+        continue
+    fi
 
     size=$(stat -c '%s' "$path" 2>/dev/null || printf '0')
     bytes_total=$((bytes_total + size))
@@ -1547,7 +1552,7 @@ while IFS= read -r path; do
     printf '%s\n' "$rel" >> "$list_path"
     entries=$((entries + 1))
 done <<EOF
-$(find "$root" -mindepth 1 -maxdepth "$find_depth" -xdev -type f -print 2>/dev/null)
+$(find "$root" -mindepth 1 -maxdepth "$find_depth" -xdev \( -type f -o -type l \) -print 2>/dev/null)
 EOF
 
 tar_output=$(tar -C "$root" -czf "$backup_path" -T "$list_path" 2>&1)
@@ -1564,6 +1569,7 @@ fi
 printf 'backupCreated=%s\n' "$([ "$tar_code" -eq 0 ] && printf true || printf false)"
 printf 'backupPath=%s\n' "$backup_path"
 printf 'entriesAdded=%s\n' "$entries"
+printf 'symlinksAdded=%s\n' "$symlinks"
 printf 'bytesAdded=%s\n' "$bytes_total"
 printf 'archiveReadable=%s\n' "$([ "$readable_code" -eq 0 ] && printf true || printf false)"
 printf 'standardErrorSummary=%s\n' "$(printf '%s\n' "$tar_output" | sed -n '1{s/[[:cntrl:]]//g;s/^\(.\{0,120\}\).*/\1/;p;}')"

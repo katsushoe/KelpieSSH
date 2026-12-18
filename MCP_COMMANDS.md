@@ -61,6 +61,7 @@ This document describes the `name` and `arguments` used inside `tools/call`. In 
 | [Environment](#environment) | `get_environment_keys`, `peek_environment_value`, `set_environment_value`, `list_persistent_environment_keys`, `persist_environment_value`, `remove_persistent_environment_value` | List, read, temporarily set, or persist remote environment variables under profile policy. |
 | [Generic execution](#generic-execution) | `ssh_run_allowed_command`, `ssh_run_remote_operation` | Run an allow-listed managed operation through policy checks. |
 | [Terminal and session cleanup](#terminal-and-session-cleanup) | `ssh_terminal_open`, `ssh_terminal_send`, `ssh_terminal_snapshot`, `ssh_terminal_close`, `ssh_connection_close`, `ssh_logout` | Manage an interactive SSH terminal session and clear MCP password sessions. |
+| [Profile-declared maintenance](#profile-declared-maintenance) | `ssh_maintenance_script_check`, `ssh_maintenance_script_run`, `ssh_database_readonly_count`, `ssh_rpm_local_inspect`, `ssh_rpm_local_install` | Run uploaded scripts as root, count database rows read-only and install local RPMs, only for targets declared in the profile's `Maintenance` section. |
 | [Packages](#packages) | `ssh_pkg_check_updates`, `ssh_pkg_info`, `ssh_pkg_search`, `ssh_pkg_list_installed`, `ssh_pkg_simulate_install`, `ssh_pkg_install`, `ssh_pkg_install_confirmed`, `ssh_pkg_simulate_remove`, `ssh_pkg_remove`, `ssh_certbot_check_install`, `ssh_certbot_install` | Inspect packages and run confirmation-gated package operations, including bounded Certbot installation. |
 | [Services](#services) | `ssh_service_status`, `ssh_service_is_active`, `ssh_service_is_enabled`, `ssh_list_services`, `ssh_service_enable_now`, `ssh_service_reload`, `ssh_service_restart`, `ssh_service_stop`, `ssh_service_disable` | Inspect and safely manage systemd services. |
 | [Service config/logs](#service-configlogs) | `service_config_paths`, `service_config_file_check_read`, `service_config_file_read`, `service_config_file_check_write`, `service_config_file_write`, `service_config_file_rollback`, `service_config_file_commit`, `service_config_test`, `ssh_service_config_nginx_enable_php`, `service_logfile_read` | Operate on provider-approved service configuration files and logs. |
@@ -3519,6 +3520,7 @@ The MCP execution result body is the return value sample above, wrapped by the c
 
 Safety notes:
 
+- Symbolic links under the scan root are archived as links (not followed) and counted in `symlinksAdded`.
 - This tool can change remote or local state. Use the matching check or simulate tool first when available, and pass only the exact confirmation token returned by Kelpie.
 
 #### `ssh_backup_verify`
@@ -4548,6 +4550,141 @@ The MCP execution result body is the return value sample above, wrapped by the c
 Safety notes:
 
 - Clears only the in-memory password session for the specified profile; it does not close existing terminal connections.
+
+### Profile-declared maintenance
+
+Privileged operations whose targets are fixed by the profile's `Maintenance` section (see `PROFILE_GUIDE.md`). Callers only choose among declared names and values. They are meant for a profile whose account holds sudo rights and whose terminal is disabled (ADR-0018), so work that used to be typed after `sudo` in a terminal goes through a check, a confirmation token and an audit record instead.
+
+Tools in this group:
+
+- [`ssh_maintenance_script_check`](#ssh_maintenance_script_check)
+- [`ssh_maintenance_script_run`](#ssh_maintenance_script_run)
+- [`ssh_database_readonly_count`](#ssh_database_readonly_count)
+- [`ssh_rpm_local_inspect`](#ssh_rpm_local_inspect)
+- [`ssh_rpm_local_install`](#ssh_rpm_local_install)
+
+Common behaviour:
+
+- Every privileged run copies its input into a root-only directory under `/var/lib/kelpie`, checks the SHA-256 of that copy and uses only the copy, so a file replaced after the check is never run or installed.
+- Start and end records are written to the system journal with the tag `kelpie-audit` (`journalctl -t kelpie-audit`) and to `kelpiemcp.log` on the MCP host.
+- `ssh_run_allowed_command` refuses these commands.
+
+#### `ssh_maintenance_script_check`
+
+Purpose:
+
+Checks an uploaded script declared in `Maintenance.Scripts` without running it: location, owner, mode, size, interpreter line and SHA-256. Returns the confirmation token for `ssh_maintenance_script_run`.
+
+Input arguments:
+
+- `profileName`: SSH profile name.
+- `script`: Script name declared in `Maintenance.Scripts`.
+- `file`: File name in the declared directory. Must match the declared `FilePattern`.
+- `action`: First argument passed to the script. Must be one of the declared `Actions`.
+- `sha256`: Expected lowercase SHA-256 of the uploaded file.
+
+`tools/call` params sample:
+
+```json
+{
+  "name": "ssh_maintenance_script_check",
+  "arguments": {
+    "profileName": "vps01-ops",
+    "script": "wonderdungeon-prod",
+    "file": "update-prod-ee17df7.sh",
+    "action": "update",
+    "sha256": "<64 lowercase hex characters>"
+  }
+}
+```
+
+Return value:
+
+- `SshToolResult`. stdout contains `exists`, `owner`, `mode`, `size`, `interpreter`, `sha256`, `sha256Matches` and, when the hash matches, `confirmation=maintenance_script_run:<script>:<file>:<action>:<sha256>`.
+- Exit code `2` when the file is missing or a symbolic link, `3` when the SHA-256 differs.
+
+#### `ssh_maintenance_script_run`
+
+Purpose:
+
+Runs a declared uploaded script as root with one declared action after explicit confirmation.
+
+Input arguments:
+
+- The same as `ssh_maintenance_script_check`, plus `confirmation`: the exact token returned by the check.
+
+Processing:
+
+The file is copied into `/var/lib/kelpie/maintenance/run.*`, its SHA-256 is checked again, and the copy is run as `<copy> <action>` with the declared directory as the working directory and the declared `TimeoutSeconds` (exit code `124` on timeout, `137` when it had to be killed 30 seconds later), umask `022` and no standard input. The copy is deleted afterwards.
+
+Return value:
+
+- `SshToolResult`. stdout contains `sha256Matches`, `executed`, `exitCode`, `timedOut`, `elapsedSeconds`, `outputBytes`, then the last 60000 bytes of the script's output. The tool's exit code is the script's exit code.
+
+Safety notes:
+
+- The script runs as root. Review the script before uploading it and keep its SHA-256 from your own build.
+- The script must not locate other files relative to its own path (`$0`), because the copy is run, not the uploaded file.
+
+#### `ssh_database_readonly_count`
+
+Purpose:
+
+Counts the rows of one table in a database declared in `Maintenance.Databases`, opened with `sqlite3 -readonly` as the declared service user (`sudo -n -u <RunAs>`).
+
+Input arguments:
+
+- `profileName`: SSH profile name.
+- `database`: Database name declared in `Maintenance.Databases`.
+- `table`: Table name. Must be in the declared `Tables` when that list is set; otherwise any identifier (`^[A-Za-z_][A-Za-z0-9_]{0,63}$`).
+
+Return value:
+
+- `SshToolResult`. stdout contains `database`, `table` and `count`, or `exists=false`, `sqlite3Available=false` or `error`.
+
+#### `ssh_rpm_local_inspect`
+
+Purpose:
+
+Inspects a local RPM file under `Maintenance.LocalPackages.StagingRoots` without changing anything, and returns the confirmation token for `ssh_rpm_local_install`. Available on dnf, yum and zypper profiles.
+
+Input arguments:
+
+- `profileName`: SSH profile name.
+- `rpmPath`: Absolute path of the `.rpm` file under a declared staging root.
+- `sha256`: Expected lowercase SHA-256 of the RPM file.
+
+Return value:
+
+- `SshToolResult`. stdout contains `sha256Matches`, `name`, `package`, `installed`, `direction` (`install`, `upgrade` or `downgrade`), `fileCount`, the first 40 files, config files, the first 60 requirements, the first 8000 bytes of scriptlets, `installedVerifyExitCode` (`rpm -V` of the installed package), `testExitCode` and `testOutput` (`rpm -U --test`, with `--oldpackage` for a downgrade) and `confirmation=rpm_local_install:<sha256>:<direction>`.
+- Refused when the same version is installed, when more than one version of the package is installed, or when the test transaction fails.
+
+#### `ssh_rpm_local_install`
+
+Purpose:
+
+Installs a local RPM after explicit confirmation.
+
+Input arguments:
+
+- `profileName`, `rpmPath`, `sha256`: The same as `ssh_rpm_local_inspect`.
+- `direction`: The `direction` reported by the inspection.
+- `confirmation`: `rpm_local_install:<sha256>:<direction>`.
+
+Processing:
+
+1. Copies the RPM into a root-only directory and checks its SHA-256 and the direction again.
+2. Backs up to `/var/backups/kelpie/rpm/<name>/<UTC time>/` (mode `0700`): the new RPM, the installed package's version, information and scriptlets, and a tar of every file the installed package owns (symbolic links kept as links, with permissions, ACLs, extended attributes and SELinux labels when supported). The install is refused when the backup fails.
+3. Runs `rpm -U` (`--oldpackage` for a downgrade) and `rpm -V`.
+
+Return value:
+
+- `SshToolResult`. stdout contains `backupCreated`, `backupDir`, `backupFiles`, `installExitCode`, the rpm output, `installedAfter`, `verifyExitCode` and the first 40 lines of `rpm -V`.
+
+Safety notes:
+
+- Services are not restarted. Restart them afterwards with `ssh_service_restart`.
+- To roll back, inspect and install the previous RPM (direction `downgrade`); the file archive in the backup directory is for manual recovery.
 
 ### Packages
 

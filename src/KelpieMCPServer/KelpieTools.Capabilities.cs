@@ -105,6 +105,8 @@ public sealed partial class KelpieTools
             CreateSshToolCapability("ssh_backup_plan_check", "backup_plan_check", commands),
             CreateSshToolCapability("ssh_backup_run", "backup_run", commands),
             CreateSshToolCapability("ssh_backup_verify", "backup_verify", commands),
+            CreateSshToolCapability("ssh_rpm_local_inspect", MaintenanceCommandProvider.RpmInspectCommand, commands),
+            CreateSshToolCapability("ssh_rpm_local_install", MaintenanceCommandProvider.RpmInstallCommand, commands),
             CreateSshToolCapability("ssh_audit_verify", "audit_verify", commands),
             CreateSshToolCapability("ssh_audit_export", "audit_export", commands),
             CreateSshToolCapability("ssh_check_http_local", "check_http_local", commands),

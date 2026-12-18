@@ -182,6 +182,14 @@ public sealed partial class KelpieTools
                 "Support report commands must be called through ssh_support_report_collect.");
         }
 
+        if (MaintenanceCommandProvider.IsMaintenanceCommand(commandName))
+        {
+            return CreateRejectedSshToolResult(
+                profileName,
+                commandName,
+                "Maintenance commands must be called through ssh_maintenance_*, ssh_database_readonly_count and ssh_rpm_local_* tools.");
+        }
+
         if (commandName.StartsWith("audit_", StringComparison.OrdinalIgnoreCase))
         {
             return CreateRejectedSshToolResult(

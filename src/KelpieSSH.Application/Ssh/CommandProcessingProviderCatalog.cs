@@ -24,6 +24,7 @@ public static class CommandProcessingProviderCatalog
             new RhelNginxCommandProvider(),
             new SuseZypperCommandProvider(),
             new VoidXbpsCommandProvider(),
+            new MaintenanceCommandProvider(),
         ];
     }
 }

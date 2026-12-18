@@ -1,0 +1,320 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.RegularExpressions;
+using FluentAssertions;
+using KelpieSSH.Application.Ssh;
+
+namespace KelpieSSH.Application.Tests.Ssh;
+
+public sealed class MaintenanceCommandProviderTests
+{
+    private const string Sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    [Fact]
+    public void Supports_WithoutMaintenanceTargets_ShouldReturnFalse()
+    {
+        new MaintenanceCommandProvider().Supports(CreateProfile(new SshConnectionMaintenanceOptions())).Should().BeFalse();
+    }
+
+    [Fact]
+    public void GetCommands_ShouldCreateACheckAndAConfirmedRunPerDeclaredScript()
+    {
+        var commands = CreateCatalog();
+
+        commands.Should().ContainKey("maintenance_script_check__wonderdungeon-prod");
+        commands["maintenance_script_check__wonderdungeon-prod"].RiskLevel.Should().Be(SshCommandRiskLevel.ReadOnly);
+        commands["maintenance_script_run__wonderdungeon-prod"].RiskLevel.Should().Be(SshCommandRiskLevel.ConfirmRequired);
+        commands["maintenance_script_run__wonderdungeon-prod"].DefaultTimeout.Should().Be(TimeSpan.FromSeconds(660));
+        commands[MaintenanceCommandProvider.RpmInstallCommand].RiskLevel.Should().Be(SshCommandRiskLevel.ConfirmRequired);
+    }
+
+    [Fact]
+    public void DefaultCatalog_ShouldAcceptTheDeclaredCommandsForTheProfile()
+    {
+        var catalog = AllowedCommandCatalog.CreateForProfile(
+            CreateProfile(CreateMaintenance()),
+            CommandProcessingProviderCatalog.CreateDefault());
+
+        catalog.List().Select(command => command.Name).Should().Contain(
+        [
+            "maintenance_script_check__wonderdungeon-prod",
+            "maintenance_script_run__wonderdungeon-prod",
+            "maintenance_db_count__wonderdungeon",
+            MaintenanceCommandProvider.RpmInspectCommand,
+            MaintenanceCommandProvider.RpmInstallCommand,
+        ]);
+    }
+
+    [Fact]
+    public void ScriptRun_ShouldFixTheDirectoryAndAcceptOnlyDeclaredFilesAndActions()
+    {
+        var command = CreateCatalog()["maintenance_script_run__wonderdungeon-prod"];
+
+        var text = command.BuildCommandText(Arguments("update-prod-ee17df7.sh", "update", Sha));
+
+        text.Should().StartWith("sudo -n sh -c ");
+        text.Should().Contain("'/tmp/wonderdungeon-upload' 'update-prod-ee17df7.sh' 'update' '" + Sha + "' 'wonderdungeon-prod' 600");
+        ((Action)(() => command.BuildCommandText(Arguments("../evil.sh", "update", Sha)))).Should().Throw<InvalidOperationException>();
+        ((Action)(() => command.BuildCommandText(Arguments("update-prod-EE17DF7.sh", "update", Sha)))).Should().Throw<InvalidOperationException>();
+        ((Action)(() => command.BuildCommandText(Arguments("update-prod-ee17df7.sh", "purge", Sha)))).Should().Throw<InvalidOperationException>();
+        ((Action)(() => command.BuildCommandText(Arguments("update-prod-ee17df7.sh", "update", "abc")))).Should().Throw<InvalidOperationException>();
+    }
+
+    [Theory]
+    [InlineData("update\" x.sh")]
+    [InlineData("update$HOME.sh")]
+    [InlineData("update'x.sh")]
+    [InlineData("update x.sh")]
+    [InlineData("-rf/x.sh")]
+    public void ScriptRun_WithALoosePattern_ShouldStillRejectUnsafeFileNames(string file)
+    {
+        var options = CreateMaintenance();
+        options.Scripts["wonderdungeon-prod"].FilePattern = "^.*$";
+        var command = new MaintenanceCommandProvider().GetCommands(CreateProfile(options))
+            .Single(candidate => candidate.Name == "maintenance_script_run__wonderdungeon-prod");
+
+        ((Action)(() => command.BuildCommandText(Arguments(file, "update", Sha)))).Should().Throw<InvalidOperationException>();
+        ((Action)(() => command.BuildCommandText(Arguments("update.sh", "update", Sha)))).Should().NotThrow();
+    }
+
+    [Fact]
+    public void DatabaseCount_ShouldRunAsTheDeclaredUserAndAcceptOnlyDeclaredTables()
+    {
+        var command = CreateCatalog()["maintenance_db_count__wonderdungeon"];
+
+        var text = command.BuildCommandText(new Dictionary<string, string> { ["table"] = "players" });
+
+        text.Should().StartWith("sudo -n -u 'wonderdungeon' sh -c ");
+        text.Should().Contain("'/var/lib/wonderdungeon/online.db' 'players' 'wonderdungeon'");
+        ((Action)(() => command.BuildCommandText(new Dictionary<string, string> { ["table"] = "sqlite_master" })))
+            .Should().Throw<InvalidOperationException>();
+    }
+
+    [Theory]
+    [InlineData("/home/alma/rpm-staging/akatsuki-php85-runtime-8.5.14-1.el10.x86_64.rpm", true)]
+    [InlineData("/home/alma/rpm-staging/php85-build-20261218/out/akatsuki-php85-runtime-8.5.14-1.el10.x86_64.rpm", true)]
+    [InlineData("/home/alma/rpm-staging/../.ssh/x.rpm", false)]
+    [InlineData("/home/alma/rpm-stagingx/a.rpm", false)]
+    [InlineData("/etc/a.rpm", false)]
+    [InlineData("/home/alma/rpm-staging/a.tar", false)]
+    public void RpmInspect_ShouldAcceptOnlyRpmFilesUnderStagingRoots(string path, bool allowed)
+    {
+        var command = CreateCatalog()[MaintenanceCommandProvider.RpmInspectCommand];
+
+        var build = () => command.BuildCommandText(new Dictionary<string, string> { ["rpmPath"] = path, ["sha256"] = Sha });
+
+        if (allowed)
+        {
+            build.Should().NotThrow();
+        }
+        else
+        {
+            build.Should().Throw<InvalidOperationException>();
+        }
+    }
+
+    [Fact]
+    public void RpmCommands_ShouldNotBeOfferedForNonRpmProfiles()
+    {
+        var profile = CreateProfile(CreateMaintenance(), packageManager: "apt");
+
+        new MaintenanceCommandProvider().GetCommands(profile).Select(command => command.Name)
+            .Should().NotContain(MaintenanceCommandProvider.RpmInspectCommand);
+    }
+
+    [Fact]
+    public void RpmInstall_ShouldRequireTheInstallPackagePolicy()
+    {
+        var command = CreateCatalog()[MaintenanceCommandProvider.RpmInstallCommand];
+        var safe = CreateProfile(CreateMaintenance(), mode: KelpiePolicyMode.Safe);
+        var maintenance = CreateProfile(CreateMaintenance(), mode: KelpiePolicyMode.Maintenance);
+
+        ((Action)(() => KelpiePolicyEvaluator.Default.EnsureAllowed(safe, command, command.CommandTemplate, KelpieExecutionChannel.Mcp)))
+            .Should().Throw<KelpiePolicyError>();
+        ((Action)(() => KelpiePolicyEvaluator.Default.EnsureAllowed(maintenance, command, command.CommandTemplate, KelpieExecutionChannel.Mcp)))
+            .Should().NotThrow();
+    }
+
+    [Theory]
+    [InlineData("maintenance_script_run__x", true)]
+    [InlineData("maintenance_db_count__x", true)]
+    [InlineData("rpm_local_install", true)]
+    [InlineData("pkg_install", false)]
+    public void IsMaintenanceCommand_ShouldMatchTheProviderPrefixes(string name, bool expected)
+    {
+        MaintenanceCommandProvider.IsMaintenanceCommand(name).Should().Be(expected);
+    }
+
+    [Fact]
+    public void Validate_ShouldRejectUnsafeDeclarations()
+    {
+        Invalid(options => options.Scripts["x"].FilePattern = "update-.*\\.sh");
+        Invalid(options => options.Scripts["x"].FilePattern = "^sub/update\\.sh$");
+        Invalid(options => options.Scripts["x"].Directory = "/tmp/../etc");
+        Invalid(options => options.Scripts["x"].Directory = "tmp/upload");
+        Invalid(options => options.Scripts["x"].Actions = []);
+        Invalid(options => options.Scripts["x"].TimeoutSeconds = 7200);
+        Invalid(options => options.Databases["db"].RunAs = "root");
+        Invalid(options => options.Databases["db"].Tables = ["players; drop"]);
+        Invalid(options => options.LocalPackages.StagingRoots = ["/home/alma/'x"]);
+
+        static void Invalid(Action<SshConnectionMaintenanceOptions> change)
+        {
+            var options = new SshConnectionMaintenanceOptions
+            {
+                Scripts = { ["x"] = new MaintenanceScriptOptions { Directory = "/tmp/upload", FilePattern = "^a\\.sh$", Actions = ["check"] } },
+                Databases = { ["db"] = new MaintenanceDatabaseOptions { Path = "/var/lib/app/app.db", RunAs = "app" } },
+            };
+            change(options);
+            ((Action)options.Validate).Should().Throw<InvalidOperationException>();
+        }
+    }
+
+    [Fact]
+    public void AuthorizationSnapshot_ShouldTreatAddedOrChangedTargetsAsExpansionAndRemovalAsReduction()
+    {
+        var none = SshProfileAuthorizationSnapshot.FromProfile(CreateProfile(new SshConnectionMaintenanceOptions()));
+        var declared = SshProfileAuthorizationSnapshot.FromProfile(CreateProfile(CreateMaintenance()));
+        var changedOptions = CreateMaintenance();
+        changedOptions.Scripts["wonderdungeon-prod"].Actions.Add("purge");
+        var changed = SshProfileAuthorizationSnapshot.FromProfile(CreateProfile(changedOptions));
+
+        SshProfileAuthorizationEvaluator.Compare(none, declared).Kind.Should().Be(SshProfileAuthorizationChangeKind.PrivilegeExpansion);
+        SshProfileAuthorizationEvaluator.Compare(declared, changed).Kind.Should().Be(SshProfileAuthorizationChangeKind.PrivilegeExpansion);
+        SshProfileAuthorizationEvaluator.Compare(declared, none).Kind.Should().Be(SshProfileAuthorizationChangeKind.PrivilegeReduction);
+        SshProfileAuthorizationEvaluator.Compare(declared, declared).Kind.Should().Be(SshProfileAuthorizationChangeKind.None);
+    }
+
+    [Fact]
+    public void ProfileOptions_ShouldReadTheMaintenanceSectionFromJson()
+    {
+        const string json = """
+        {
+          "Name": "vps01-ops",
+          "Host": { "Address": "example.invalid" },
+          "Auth": { "UserName": "kelpieops", "Method": "privateKey", "PrivateKeyFile": "key" },
+          "Platform": { "OsFamily": "alma" },
+          "Mode": "Expert",
+          "Terminal": { "Enabled": false },
+          "Maintenance": {
+            "Scripts": {
+              "wonderdungeon-prod": {
+                "Directory": "/tmp/wonderdungeon-upload",
+                "FilePattern": "^update-prod-[0-9a-f]{7}\\.sh$",
+                "Actions": [ "update", "rollback", "check", "status" ]
+              }
+            },
+            "Databases": { "wonderdungeon": { "Path": "/var/lib/wonderdungeon/online.db", "RunAs": "wonderdungeon" } },
+            "LocalPackages": { "StagingRoots": [ "/home/alma/rpm-staging" ] }
+          }
+        }
+        """;
+        var options = System.Text.Json.JsonSerializer.Deserialize<SshConnectionProfileOptions>(
+            json,
+            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+
+        var profile = options.ToProfile(Path.GetFullPath("config"));
+
+        profile.TerminalEnabled.Should().BeFalse();
+        profile.Maintenance.GetScript("wonderdungeon-prod").Actions.Should().Equal("update", "rollback", "check", "status");
+        profile.Maintenance.GetDatabase("wonderdungeon").RunAs.Should().Be("wonderdungeon");
+        profile.Maintenance.LocalPackages.StagingRoots.Should().Equal("/home/alma/rpm-staging");
+    }
+
+    [Fact]
+    public void RemoteScripts_ShouldBeValidPosixShell()
+    {
+        var shell = FindShell();
+        if (shell is null)
+        {
+            return;
+        }
+
+        foreach (var command in CreateCatalog().Values)
+        {
+            var match = Regex.Match(command.CommandTemplate, "printf %s '([A-Za-z0-9+/=]+)'");
+            match.Success.Should().BeTrue(command.Name);
+            var script = Encoding.UTF8.GetString(Convert.FromBase64String(match.Groups[1].Value));
+            var start = new ProcessStartInfo(shell, "-n")
+            {
+                RedirectStandardInput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            };
+            using var process = Process.Start(start)!;
+            script.Should().NotContain("\r", command.Name);
+            process.StandardInput.Write(script);
+            process.StandardInput.Close();
+            var error = process.StandardError.ReadToEnd();
+            process.WaitForExit(10000);
+            process.ExitCode.Should().Be(0, $"{command.Name}: {error}");
+        }
+    }
+
+    private static string? FindShell()
+    {
+        string[] candidates = OperatingSystem.IsWindows()
+            ? [@"C:\Program Files\Git\usr\bin\sh.exe", @"C:\Program Files\Git\bin\sh.exe"]
+            : ["/bin/sh"];
+        return candidates.FirstOrDefault(File.Exists);
+    }
+
+    private static Dictionary<string, string> Arguments(string file, string action, string sha)
+    {
+        return new Dictionary<string, string> { ["file"] = file, ["action"] = action, ["sha256"] = sha };
+    }
+
+    private static Dictionary<string, AllowedCommandDefinition> CreateCatalog()
+    {
+        return new MaintenanceCommandProvider()
+            .GetCommands(CreateProfile(CreateMaintenance()))
+            .ToDictionary(command => command.Name, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static SshConnectionMaintenanceOptions CreateMaintenance()
+    {
+        var options = new SshConnectionMaintenanceOptions
+        {
+            Scripts =
+            {
+                ["wonderdungeon-prod"] = new MaintenanceScriptOptions
+                {
+                    Directory = "/tmp/wonderdungeon-upload",
+                    FilePattern = "^update-prod-[0-9a-f]{7}\\.sh$",
+                    Actions = ["update", "rollback", "check", "status"],
+                },
+            },
+            Databases =
+            {
+                ["wonderdungeon"] = new MaintenanceDatabaseOptions
+                {
+                    Path = "/var/lib/wonderdungeon/online.db",
+                    RunAs = "wonderdungeon",
+                    Tables = ["players", "sessions"],
+                },
+            },
+            LocalPackages = new MaintenanceLocalPackageOptions { StagingRoots = ["/home/alma/rpm-staging"] },
+        };
+        options.Validate();
+        return options;
+    }
+
+    private static SshConnectionProfile CreateProfile(
+        SshConnectionMaintenanceOptions maintenance,
+        string packageManager = "dnf",
+        KelpiePolicyMode mode = KelpiePolicyMode.Expert)
+    {
+        return new SshConnectionProfile
+        {
+            Name = "vps01-ops",
+            Host = "example.invalid",
+            UserName = "kelpieops",
+            PrivateKeyPath = "key",
+            OsFamily = "rhel",
+            PackageManager = packageManager,
+            Mode = mode,
+            TerminalEnabled = false,
+            Maintenance = maintenance,
+        };
+    }
+}
