@@ -742,6 +742,17 @@ public sealed class SshConnectionProfileCatalogTests
     }
 
     [Fact]
+    public void ToProfile_ShouldKeepTheTerminalEnabledByDefaultAndReadTheTerminalSetting()
+    {
+        var options = CreateProfileOptions();
+        options.ToProfile(Path.GetFullPath("config")).TerminalEnabled.Should().BeTrue();
+
+        options.Terminal = new SshConnectionTerminalOptions { Enabled = false };
+
+        options.ToProfile(Path.GetFullPath("config")).TerminalEnabled.Should().BeFalse();
+    }
+
+    [Fact]
     public void ToProfile_ShouldLoadPolicySetFromArray()
     {
         var options = CreateProfileOptions();

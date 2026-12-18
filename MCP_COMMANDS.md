@@ -4282,6 +4282,7 @@ The MCP execution result body is the return value sample above, wrapped by the c
 Safety notes:
 
 - Persistent terminal sessions can carry remote state; close handles when they are no longer needed.
+- A profile with `"Terminal": { "Enabled": false }` is refused. Use such a profile for an account that holds sudo rights.
 
 #### `ssh_terminal_send`
 
@@ -4340,6 +4341,8 @@ The MCP execution result body is the return value sample above, wrapped by the c
 Safety notes:
 
 - Persistent terminal sessions can carry remote state; close handles when they are no longer needed.
+- Input is checked before sending. Root shells, package install/update/removal, kernel and boot changes, reboot/shutdown and service stop/restart are refused with the error `Terminal input was refused`; use the dedicated operation instead. This is an accident guard, not a security boundary.
+- Every input is written to `kelpiemcp.log` after masking secret assignments; input typed at a password or code prompt is recorded only as its length and a hash prefix.
 
 #### `ssh_terminal_snapshot`
 

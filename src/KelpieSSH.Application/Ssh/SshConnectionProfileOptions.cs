@@ -105,6 +105,11 @@ public sealed class SshConnectionProfileOptions
     public SshConnectionServicesOptions Services { get; set; } = new();
 
     /// <summary>
+    /// Gets or sets the interactive terminal settings.
+    /// </summary>
+    public SshConnectionTerminalOptions Terminal { get; set; } = new();
+
+    /// <summary>
     /// Creates a validated connection profile.
     /// </summary>
     /// <param name="baseDirectory">The base directory used to resolve relative private key paths.</param>
@@ -172,6 +177,7 @@ public sealed class SshConnectionProfileOptions
             EnvironmentValues = selectedUser.EnvironmentValues,
             WebPublicSites = selectedUser.WebPublicSites,
             Services = services,
+            TerminalEnabled = (Terminal ?? throw new InvalidOperationException("Terminal settings cannot be null.")).Enabled,
             Roles = selectedUser.Roles,
             Users = users,
         };

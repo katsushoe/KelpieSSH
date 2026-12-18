@@ -269,6 +269,7 @@ kelpiemcp forget vps01
 | `Services.Nginx.Group` | no | string | none | Nginx worker group. |
 | `Services.Nginx.Port` | no | integer | none | Must be `1` to `65535` when set. |
 | `Services.Nginx.Root` | no | string | none | Web public root. Also used by the `WebUser` role when `WebPublicSites` is not configured. |
+| `Terminal.Enabled` | no | boolean | `true` | `false` makes `ssh_terminal_open` refuse the profile. Use it on a profile whose account holds sudo rights. |
 | `WebPublicSites` | no | dictionary object or array | provider default site | Provider default site is `default` at `/var/www/html` with safe static extensions. |
 | `WebPublicSites.<siteKey>.SiteKey` | no in object form | string | dictionary key | Required for array items. Must not be empty. |
 | `WebPublicSites.<siteKey>.DisplayName` | no | string | `siteKey` | Human-readable site label. |
@@ -936,6 +937,25 @@ Example:
 | `Services.Nginx.Group` | no | none | Nginx worker group. |
 | `Services.Nginx.Port` | no | none | Nginx listen port. Must be 1 to 65535. |
 | `Services.Nginx.Root` | no | none | Web public root. Also used by `WebUser` role. |
+
+### `Terminal`
+
+Interactive terminal settings.
+
+```json
+{
+  "Terminal": {
+    "Enabled": false
+  }
+}
+```
+
+| Field | Required | Initial value | Description |
+| :--- | :---: | :--- | :--- |
+| `Terminal.Enabled` | no | `true` | When `false`, `ssh_terminal_open` refuses the profile, so the account's rights are reached only through dedicated operations. |
+
+Raw terminal input bypasses the per-command allowlist, checks and confirmation. Keep sudo rights on an account whose profile sets `Terminal.Enabled` to `false`, and give the terminal profile an account without sudo. See [ADR-0018](docs/adr/ADR-0018-TERMINAL-ACCOUNT-SEPARATION.md).
+Disabling the terminal is a privilege reduction. Enabling it again is a privilege expansion and needs administrator confirmation on `profile_reload`.
 
 ### `WebPublicSites`
 

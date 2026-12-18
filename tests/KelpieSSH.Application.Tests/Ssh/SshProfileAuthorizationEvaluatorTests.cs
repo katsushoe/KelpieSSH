@@ -5,6 +5,45 @@ namespace KelpieSSH.Application.Tests.Ssh;
 
 public sealed class SshProfileAuthorizationEvaluatorTests
 {
+    [Fact]
+    public void Compare_WhenTerminalIsEnabledAgain_ShouldReturnPrivilegeExpansion()
+    {
+        var result = SshProfileAuthorizationEvaluator.Compare(
+            CreateSnapshot() with { TerminalDisabled = true },
+            CreateSnapshot());
+
+        result.Kind.Should().Be(SshProfileAuthorizationChangeKind.PrivilegeExpansion);
+        result.ChangedFields.Should().Contain("Terminal");
+    }
+
+    [Fact]
+    public void Compare_WhenTerminalIsDisabled_ShouldReturnPrivilegeReduction()
+    {
+        var result = SshProfileAuthorizationEvaluator.Compare(
+            CreateSnapshot(),
+            CreateSnapshot() with { TerminalDisabled = true });
+
+        result.Kind.Should().Be(SshProfileAuthorizationChangeKind.PrivilegeReduction);
+        result.ChangedFields.Should().Contain("Terminal");
+    }
+
+    [Fact]
+    public void FromProfile_ShouldRecordADisabledTerminal()
+    {
+        var profile = new SshConnectionProfile
+        {
+            Name = "vps01-ops",
+            Host = "example.invalid",
+            UserName = "kelpieops",
+            PrivateKeyPath = "key",
+            OsFamily = "rhel",
+            PackageManager = "dnf",
+            TerminalEnabled = false,
+        };
+
+        SshProfileAuthorizationSnapshot.FromProfile(profile).TerminalDisabled.Should().BeTrue();
+    }
+
     [Theory]
     [InlineData(KelpiePolicyMode.ReadOnly, KelpiePolicyMode.Safe)]
     [InlineData(KelpiePolicyMode.Safe, KelpiePolicyMode.Maintenance)]

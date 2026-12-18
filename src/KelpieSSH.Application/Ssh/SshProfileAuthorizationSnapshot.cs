@@ -18,6 +18,9 @@ public sealed record SshProfileAuthorizationSnapshot(
 {
     /// <summary>Approved enabled reboot policy; null preserves legacy disabled baselines.</summary>
     public string? HostRebootPolicy { get; init; }
+
+    /// <summary>Whether interactive terminals are disabled; false preserves legacy baselines.</summary>
+    public bool TerminalDisabled { get; init; }
     /// <summary>
     /// Creates a normalized snapshot without secret values.
     /// </summary>
@@ -48,6 +51,7 @@ public sealed record SshProfileAuthorizationSnapshot(
                 .ToArray())
         {
             HostRebootPolicy = profile.HostReboot.Enabled ? System.Text.Json.JsonSerializer.Serialize(profile.HostReboot) : null,
+            TerminalDisabled = !profile.TerminalEnabled,
         };
     }
 
@@ -141,6 +145,11 @@ public static class SshProfileAuthorizationEvaluator
         {
             if (proposed.HostRebootPolicy is not null) expansions.Add("HostReboot");
             else reductions.Add("HostReboot");
+        }
+        if (baseline.TerminalDisabled != proposed.TerminalDisabled)
+        {
+            if (proposed.TerminalDisabled) reductions.Add("Terminal");
+            else expansions.Add("Terminal");
         }
         ComparePermissionSet("Capabilities", baseline.Capabilities, proposed.Capabilities, expansions, reductions);
         ComparePermissionSet("Roles", baseline.Roles, proposed.Roles, expansions, reductions);

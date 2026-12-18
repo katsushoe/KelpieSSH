@@ -270,6 +270,7 @@ kelpiemcp forget vps01
 | `Services.Nginx.Group` | いいえ | string | なし | Nginx worker group。 |
 | `Services.Nginx.Port` | いいえ | integer | なし | 設定時は `1` から `65535`。 |
 | `Services.Nginx.Root` | いいえ | string | なし | Web public root。`WebPublicSites` 未設定時に `WebUser` role でも使います。 |
+| `Terminal.Enabled` | いいえ | boolean | `true` | `false` にすると `ssh_terminal_open` がこのプロファイルを拒否します。sudo権限を持つアカウントのプロファイルに使います。 |
 | `WebPublicSites` | いいえ | dictionary object or array | provider default site | Provider default site は `/var/www/html` の `default` site。安全な静的拡張子を既定許可します。 |
 | `WebPublicSites.<siteKey>.SiteKey` | object form では いいえ | string | dictionary key | Array item では必須。空不可。 |
 | `WebPublicSites.<siteKey>.DisplayName` | いいえ | string | `siteKey` | 表示用 site label。 |
@@ -936,6 +937,25 @@ Service-specific defaults です。
 | `Services.Nginx.Group` | いいえ | なし | Nginx worker group。 |
 | `Services.Nginx.Port` | いいえ | なし | Nginx listen port。1 から 65535。 |
 | `Services.Nginx.Root` | いいえ | なし | Web public root。`WebUser` role でも使います。 |
+
+### `Terminal`
+
+対話ターミナルの設定です。
+
+```json
+{
+  "Terminal": {
+    "Enabled": false
+  }
+}
+```
+
+| 項目 | 必須 | 初期値 | 説明 |
+| :--- | :---: | :--- | :--- |
+| `Terminal.Enabled` | いいえ | `true` | `false` のとき `ssh_terminal_open` はこのプロファイルを拒否し、アカウントの権限には専用操作からだけ届きます。 |
+
+ターミナルへの入力は、コマンドごとの許可リスト・事前検査・確認を通りません。sudo権限は `Terminal.Enabled` を `false` にしたプロファイルのアカウントに持たせ、ターミナル用のプロファイルにはsudoのないアカウントを使ってください。詳細は [ADR-0018](ADR-0018-TERMINAL-ACCOUNT-SEPARATION.ja.md) を参照してください。
+ターミナルを無効にする変更は権限の縮小です。有効へ戻す変更は権限の拡大で、`profile_reload` で管理者の確認が必要です。
 
 ### `WebPublicSites`
 
