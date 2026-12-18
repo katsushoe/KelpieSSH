@@ -270,7 +270,7 @@ kelpiemcp forget vps01
 | `Services.Nginx.Port` | no | integer | none | Must be `1` to `65535` when set. |
 | `Services.Nginx.Root` | no | string | none | Web public root. Also used by the `WebUser` role when `WebPublicSites` is not configured. |
 | `Terminal.Enabled` | no | boolean | `true` | `false` makes `ssh_terminal_open` refuse the profile. Use it on a profile whose account holds sudo rights. |
-| `Maintenance` | no | object | empty object | Privileged maintenance targets for the `ssh_maintenance_*`, `ssh_database_readonly_count` and `ssh_rpm_local_*` tools. See [`Maintenance`](#maintenance). |
+| `Maintenance` | no | object | empty object | Privileged maintenance targets for the `ssh_maintenance_*`, `ssh_database_readonly_*`, `ssh_php_fpm_config_test` and `ssh_rpm_local_*` tools. See [`Maintenance`](#maintenance). |
 | `WebPublicSites` | no | dictionary object or array | provider default site | Provider default site is `default` at `/var/www/html` with safe static extensions. |
 | `WebPublicSites.<siteKey>.SiteKey` | no in object form | string | dictionary key | Required for array items. Must not be empty. |
 | `WebPublicSites.<siteKey>.DisplayName` | no | string | `siteKey` | Human-readable site label. |
@@ -984,6 +984,14 @@ Declares the targets of the privileged maintenance tools. Callers can only choos
         "Tables": [ "players" ]
       }
     },
+    "ConfigChecks": {
+      "php85": {
+        "Engine": "php-fpm",
+        "Executable": "/opt/akatsukisoft/php85/{version}/sbin/php-fpm",
+        "ConfigFile": "/etc/php-fpm.conf",
+        "IniFile": "/etc/opt/akatsukisoft/php85/php.ini"
+      }
+    },
     "LocalPackages": {
       "StagingRoots": [ "/home/alma/rpm-staging" ]
     }
@@ -1002,6 +1010,10 @@ Declares the targets of the privileged maintenance tools. Callers can only choos
 | `Maintenance.Databases.<name>.Path` | yes | none | Absolute database file path. |
 | `Maintenance.Databases.<name>.RunAs` | yes | none | Service user that opens the database read-only. `root` is rejected. The profile account needs sudo rights to run commands as this user. |
 | `Maintenance.Databases.<name>.Tables` | no | empty | Tables that may be counted. Empty allows any identifier. |
+| `Maintenance.ConfigChecks.<name>.Engine` | no | `php-fpm` | Only `php-fpm` is supported. |
+| `Maintenance.ConfigChecks.<name>.Executable` | yes | none | Absolute path of the `php-fpm` binary run by `ssh_php_fpm_config_test`. One whole segment may be `{version}`, chosen by the caller. |
+| `Maintenance.ConfigChecks.<name>.ConfigFile` | yes | none | Absolute path of the php-fpm configuration file. |
+| `Maintenance.ConfigChecks.<name>.IniFile` | no | empty | Absolute path of php.ini. Empty uses the binary's default. |
 | `Maintenance.LocalPackages.StagingRoots` | no | empty | Directories local `.rpm` files may be inspected and installed from (dnf, yum and zypper profiles). |
 
 Any change to `Maintenance` is a privilege expansion on `profile_reload` and needs administrator confirmation; removing the section is a privilege reduction.

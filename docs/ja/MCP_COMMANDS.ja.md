@@ -55,7 +55,7 @@ HTTP request body は REST 形式ではなく JSON-RPC です。たとえば診�
 | 段階Server Deploy | `provider_version`, `provider_capabilities`, `target_status`, `deploy_prepare`, `deploy_upload`, `deploy_activate`, `deploy_verify`, `deploy_rollback`, `deploy_cleanup` | 資格情報を公開せず、設定済みtargetへ冪等かつhash拘束されたdeployを実行する。 |
 | SSH 診断 | `ssh_get_system_info`, `ssh_get_os_release`, `ssh_get_uptime`, `ssh_get_disk_usage`, `ssh_get_memory_usage`, `ssh_get_process_summary`, `ssh_get_inode_usage`, `ssh_get_mounts`, `ssh_get_network_addresses`, `ssh_get_routes`, `ssh_get_dns_config`, `ssh_cron_list`, `ssh_cron_validate`, `ssh_cron_check_write`, `ssh_cron_write`, `ssh_cron_rollback`, `ssh_cert_inspect`, `ssh_cert_expiry_check`, `ssh_user_list`, `ssh_user_info`, `ssh_group_list`, `ssh_group_info`, `ssh_sudoers_check`, `ssh_user_usage_check`, `ssh_user_check_group_change`, `ssh_user_apply_group_change`, `ssh_user_rollback_group_change`, `ssh_user_check_permission_change`, `ssh_user_apply_permission_change`, `ssh_user_rollback_permission_change`, `ssh_user_file_ownership_check`, `ssh_user_service_usage_check`, `ssh_service_residual_config_check`, `ssh_support_report_collect`, `ssh_firewall_status`, `ssh_firewall_check_rule`, `ssh_firewall_apply_rule`, `ssh_backup_plan_check`, `ssh_backup_run`, `ssh_backup_verify`, `ssh_audit_verify`, `ssh_audit_export`, `ssh_check_http_local`, `ssh_check_tcp_connect_local`, `ssh_get_listening_ports`, `ssh_get_failed_services`, `ssh_get_journal_recent`, `ssh_tail_log`, `ssh_run_allowed_command`, `ssh_run_remote_operation` | 許可済み SSH 診断コマンドの実行。 |
 | 環境変数 | `get_environment_keys`, `peek_environment_value`, `set_environment_value`, `list_persistent_environment_keys`, `persist_environment_value`, `remove_persistent_environment_value` | profile policy に従って remote 環境変数の key 表示、値参照、一時設定、永続化を行う。 |
-| プロファイルで宣言した保守操作 | `ssh_maintenance_script_check`, `ssh_maintenance_script_run`, `ssh_database_readonly_count`, `ssh_rpm_local_inspect`, `ssh_rpm_local_install` | プロファイルの `Maintenance` に宣言した対象に限り、アップロードしたスクリプトのroot実行、DBの読み取り専用の件数確認、ローカルRPMの導入を行います。 |
+| プロファイルで宣言した保守操作 | `ssh_maintenance_script_check`, `ssh_maintenance_script_run`, `ssh_database_readonly_count`, `ssh_database_readonly_integrity_check`, `ssh_php_fpm_config_test`, `ssh_rpm_local_inspect`, `ssh_rpm_local_install` | プロファイルの `Maintenance` に宣言した対象に限り、アップロードしたスクリプトのroot実行、DBの読み取り専用の件数確認、ローカルRPMの導入を行います。 |
 | SSH ターミナル / session cleanup | `ssh_terminal_open`, `ssh_terminal_send`, `ssh_terminal_snapshot`, `ssh_terminal_close`, `ssh_connection_close`, `ssh_logout` | PTY 付き対話ターミナルの操作と MCP password session の破棄。 |
 | パッケージ操作 | `ssh_pkg_check_updates`, `ssh_pkg_info`, `ssh_pkg_search`, `ssh_pkg_list_installed`, `ssh_pkg_simulate_install`, `ssh_pkg_install`, `ssh_pkg_install_confirmed`, `ssh_pkg_simulate_remove`, `ssh_pkg_remove`, `ssh_certbot_check_install`, `ssh_certbot_install` | package の確認、検索、dry-run、確認付き変更、Certbot 専用 install。 |
 | サービス操作 | `ssh_service_status`, `ssh_service_is_active`, `ssh_service_is_enabled`, `ssh_list_services`, `ssh_service_enable_now`, `ssh_service_reload`, `ssh_service_restart`, `ssh_service_stop`, `ssh_service_disable` | systemd service の状態確認と確認付き変更。 |
@@ -2305,6 +2305,9 @@ provider-approved root を bounded scan し、確認文字列一致時のみ `/v
 
 - `sudo -n` で実行し、archive path は `/var/backups/kelpie/run` に固定します。
 - symlink は追跡せず、リンクのまま保存して `symlinksAdded` に数えます。
+- `scanRoot` には `/etc/php-fpm.conf` のような単独ファイルも指定できます。`scanRoot` 自体が symlink の場合は拒否し、リンク先を返します。
+- `limit` に達して残りを保存しなかった場合は `limitReached=true` を返します。
+- archive を読めるのは root と、実行したアカウントのグループだけです（`0640`）。
 - file 本文、file 名一覧、archive entry 名は返しません。
 - `ssh_run_allowed_command` 経由では実行できません。
 
@@ -3154,6 +3157,37 @@ Profile の `PasswordSecretName` に対応する in-memory password session を�
 戻り値:
 
 - `SshToolResult`。stdout に `database`, `table`, `count`、または `exists=false`, `sqlite3Available=false`, `error` を含みます。
+
+### `ssh_database_readonly_integrity_check`
+
+目的:
+
+`Maintenance.Databases` に宣言したDBで、宣言したサービスユーザーとして `sqlite3 -readonly` で開き、`PRAGMA integrity_check` を実行します。大きなDBでは数分かかることがあります（上限570秒）。
+
+入力引数:
+
+- `profileName`: SSH プロファイル名。
+- `database`: `Maintenance.Databases` に宣言したDB名。
+
+戻り値:
+
+- `SshToolResult`。stdout に `database` と `integrity=ok`、問題があれば `integrity=failed` と最大20件の内容（終了コード3）、または `exists=false`, `sqlite3Available=false`, `error` を含みます。
+
+### `ssh_php_fpm_config_test`
+
+目的:
+
+`Maintenance.ConfigChecks` に宣言したバイナリ・設定ファイル・php.iniで `php-fpm -t` をrootとして実行し、導入済みの版をサービス再起動の前に検査します。サービスの再起動・再読み込みは行いません。通常の `php-fpm -t` と同じく、ログファイルがなければ作成することがあります。
+
+入力引数:
+
+- `profileName`: SSH プロファイル名。
+- `check`: `Maintenance.ConfigChecks` に宣言した検査名。
+- `version`: 宣言した `Executable` の `{version}` に入れる版（例: `8.5.14`）。`{version}` のないパスでは省略します。
+
+戻り値:
+
+- `SshToolResult`。stdout に `version`, `testExitCode`, `configValid` と出力の末尾8000バイトを含みます。終了コード4は、バイナリ・設定ファイル・その親ディレクトリのいずれかをroot以外が変更できる状態を表し、この場合は何も実行しません。
 
 ### `ssh_rpm_local_inspect`
 

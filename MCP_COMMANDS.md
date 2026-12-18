@@ -61,7 +61,7 @@ This document describes the `name` and `arguments` used inside `tools/call`. In 
 | [Environment](#environment) | `get_environment_keys`, `peek_environment_value`, `set_environment_value`, `list_persistent_environment_keys`, `persist_environment_value`, `remove_persistent_environment_value` | List, read, temporarily set, or persist remote environment variables under profile policy. |
 | [Generic execution](#generic-execution) | `ssh_run_allowed_command`, `ssh_run_remote_operation` | Run an allow-listed managed operation through policy checks. |
 | [Terminal and session cleanup](#terminal-and-session-cleanup) | `ssh_terminal_open`, `ssh_terminal_send`, `ssh_terminal_snapshot`, `ssh_terminal_close`, `ssh_connection_close`, `ssh_logout` | Manage an interactive SSH terminal session and clear MCP password sessions. |
-| [Profile-declared maintenance](#profile-declared-maintenance) | `ssh_maintenance_script_check`, `ssh_maintenance_script_run`, `ssh_database_readonly_count`, `ssh_rpm_local_inspect`, `ssh_rpm_local_install` | Run uploaded scripts as root, count database rows read-only and install local RPMs, only for targets declared in the profile's `Maintenance` section. |
+| [Profile-declared maintenance](#profile-declared-maintenance) | `ssh_maintenance_script_check`, `ssh_maintenance_script_run`, `ssh_database_readonly_count`, `ssh_database_readonly_integrity_check`, `ssh_php_fpm_config_test`, `ssh_rpm_local_inspect`, `ssh_rpm_local_install` | Run uploaded scripts as root, count database rows read-only and install local RPMs, only for targets declared in the profile's `Maintenance` section. |
 | [Packages](#packages) | `ssh_pkg_check_updates`, `ssh_pkg_info`, `ssh_pkg_search`, `ssh_pkg_list_installed`, `ssh_pkg_simulate_install`, `ssh_pkg_install`, `ssh_pkg_install_confirmed`, `ssh_pkg_simulate_remove`, `ssh_pkg_remove`, `ssh_certbot_check_install`, `ssh_certbot_install` | Inspect packages and run confirmation-gated package operations, including bounded Certbot installation. |
 | [Services](#services) | `ssh_service_status`, `ssh_service_is_active`, `ssh_service_is_enabled`, `ssh_list_services`, `ssh_service_enable_now`, `ssh_service_reload`, `ssh_service_restart`, `ssh_service_stop`, `ssh_service_disable` | Inspect and safely manage systemd services. |
 | [Service config/logs](#service-configlogs) | `service_config_paths`, `service_config_file_check_read`, `service_config_file_read`, `service_config_file_check_write`, `service_config_file_write`, `service_config_file_rollback`, `service_config_file_commit`, `service_config_test`, `ssh_service_config_nginx_enable_php`, `service_logfile_read` | Operate on provider-approved service configuration files and logs. |
@@ -3461,7 +3461,7 @@ Safety notes:
 
 Purpose:
 
-Creates a bounded provider-approved backup archive after explicit confirmation.
+Creates a bounded provider-approved backup archive after explicit confirmation. `scanRoot` may also be a single file such as `/etc/php-fpm.conf`; a `scanRoot` that is itself a symbolic link is refused and its target is returned. `limitReached=true` means files beyond `limit` were not archived. Only root and the calling account's group can read the archive (`0640`).
 
 Input arguments:
 
@@ -4568,6 +4568,8 @@ Tools in this group:
 - [`ssh_maintenance_script_check`](#ssh_maintenance_script_check)
 - [`ssh_maintenance_script_run`](#ssh_maintenance_script_run)
 - [`ssh_database_readonly_count`](#ssh_database_readonly_count)
+- [`ssh_database_readonly_integrity_check`](#ssh_database_readonly_integrity_check)
+- [`ssh_php_fpm_config_test`](#ssh_php_fpm_config_test)
 - [`ssh_rpm_local_inspect`](#ssh_rpm_local_inspect)
 - [`ssh_rpm_local_install`](#ssh_rpm_local_install)
 
@@ -4649,6 +4651,37 @@ Input arguments:
 Return value:
 
 - `SshToolResult`. stdout contains `database`, `table` and `count`, or `exists=false`, `sqlite3Available=false` or `error`.
+
+#### `ssh_database_readonly_integrity_check`
+
+Purpose:
+
+Runs `PRAGMA integrity_check` on a database declared in `Maintenance.Databases`, opened with `sqlite3 -readonly` as the declared service user. It can take minutes on a large database (limit: 570 seconds).
+
+Input arguments:
+
+- `profileName`: SSH profile name.
+- `database`: Database name declared in `Maintenance.Databases`.
+
+Return value:
+
+- `SshToolResult`. stdout contains `database` and `integrity=ok`, or `integrity=failed` with up to 20 problems and exit code 3, or `exists=false`, `sqlite3Available=false` or `error`.
+
+#### `ssh_php_fpm_config_test`
+
+Purpose:
+
+Runs `php-fpm -t` as root with the binary, configuration file and php.ini declared in `Maintenance.ConfigChecks`, to test an installed version before the service is restarted. It does not restart or reload the service. Like any `php-fpm -t`, it may create a missing log file.
+
+Input arguments:
+
+- `profileName`: SSH profile name.
+- `check`: Check name declared in `Maintenance.ConfigChecks`.
+- `version`: Version that replaces `{version}` in the declared `Executable`, for example `8.5.14`. Omit it when the path has no placeholder.
+
+Return value:
+
+- `SshToolResult`. stdout contains `version`, `testExitCode`, `configValid` and the last 8000 bytes of output. Exit code 4 means the binary, a configuration file or one of their parent directories can be changed by an account other than root; nothing is run then.
 
 #### `ssh_rpm_local_inspect`
 

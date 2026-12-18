@@ -13,6 +13,7 @@ ADR-0018 moves sudo rights to an account whose profile cannot open a terminal. W
 - Privileged runs copy the input into a root-only directory under `/var/lib/kelpie`, check the SHA-256 of the copy and use only the copy, so a file replaced after the check is never run or installed.
 - Changing commands go through a check tool that returns a confirmation token bound to the target and SHA-256 (`maintenance_script_run:<script>:<file>:<action>:<sha256>`, `rpm_local_install:<sha256>:<direction>`), and the run tool accepts only that token.
 - `ssh_rpm_local_install` backs up the installed package's files and the new RPM under `/var/backups/kelpie/rpm/<name>/<time>/` and refuses to install when the backup fails. It runs `rpm -V` afterwards and does not restart services.
+- Added on 2026-12-19: `ssh_database_readonly_integrity_check` uses the declared databases, and `Maintenance.ConfigChecks` declares `php-fpm -t` runs. The caller chooses only the version segment of the binary path, and the run is refused unless the binary, its configuration and all parent directories can be changed by root only.
 - Start and end of privileged runs are written to the system journal with the tag `kelpie-audit` and to `kelpiemcp.log`.
 - Any change to `Maintenance` is a privilege expansion on `profile_reload`; removing it is a reduction.
 - `ssh_backup_run` now archives symbolic links as links, so CLI links and unit aliases can be restored.

@@ -136,6 +136,80 @@ public sealed partial class KelpieTools
     }
 
     /// <summary>
+    /// Runs the integrity check of a declared database, opened read-only as the declared service user.
+    /// </summary>
+    /// <param name="sshCommandService">The SSH command service.</param>
+    /// <param name="profileCatalog">The SSH profile catalog.</param>
+    /// <param name="profileName">The SSH profile name.</param>
+    /// <param name="database">The database name declared in the profile's Maintenance.Databases.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The SSH command result.</returns>
+    [McpServerTool(Name = "ssh_database_readonly_integrity_check")]
+    [Description("Runs PRAGMA integrity_check on a database declared in the profile. The database is opened read-only (sqlite3 -readonly) as the declared service user. Reports integrity=ok, or integrity=failed with up to 20 problems and exit code 3. May take minutes on a large database.")]
+    public static async Task<SshToolResult> CheckSshDatabaseIntegrityAsync(
+        SshCommandService sshCommandService,
+        ISshConnectionProfileCatalog profileCatalog,
+        string profileName,
+        string database,
+        CancellationToken cancellationToken = default)
+    {
+        KpLog.Info($"MCP SSH tool called: ssh_database_readonly_integrity_check database={database}, profile={profileName}");
+        if (!MaintenanceNameRegex.IsMatch(database ?? string.Empty))
+        {
+            return CreateRejectedSshToolResult(profileName, "maintenance_db_integrity", $"Maintenance database name is invalid: {database}");
+        }
+
+        return await ExecuteSshCommandAsync(
+            sshCommandService,
+            profileCatalog,
+            MaintenanceCommandProvider.DatabaseIntegrityPrefix + database,
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+            profileName,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Tests the php-fpm configuration with an installed binary declared in the profile, without restarting anything.
+    /// </summary>
+    /// <param name="sshCommandService">The SSH command service.</param>
+    /// <param name="profileCatalog">The SSH profile catalog.</param>
+    /// <param name="profileName">The SSH profile name.</param>
+    /// <param name="check">The check name declared in the profile's Maintenance.ConfigChecks.</param>
+    /// <param name="version">The installed version that replaces {version} in the declared executable path. Omit it when the path has no placeholder.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The SSH command result.</returns>
+    [McpServerTool(Name = "ssh_php_fpm_config_test")]
+    [Description("Runs php-fpm -t as root with the binary, configuration file and php.ini declared in the profile, to test an installed version before restarting the service. Refuses paths that accounts other than root can change. Does not restart or reload the service.")]
+    public static async Task<SshToolResult> TestSshPhpFpmConfigAsync(
+        SshCommandService sshCommandService,
+        ISshConnectionProfileCatalog profileCatalog,
+        string profileName,
+        string check,
+        string version = "",
+        CancellationToken cancellationToken = default)
+    {
+        KpLog.Info($"MCP SSH tool called: ssh_php_fpm_config_test check={check}, version={version}, profile={profileName}");
+        if (!MaintenanceNameRegex.IsMatch(check ?? string.Empty))
+        {
+            return CreateRejectedSshToolResult(profileName, "maintenance_config_check", $"Maintenance config check name is invalid: {check}");
+        }
+
+        var arguments = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrEmpty(version))
+        {
+            arguments["version"] = version;
+        }
+
+        return await ExecuteSshCommandAsync(
+            sshCommandService,
+            profileCatalog,
+            MaintenanceCommandProvider.ConfigCheckPrefix + check,
+            arguments,
+            profileName,
+            cancellationToken);
+    }
+
+    /// <summary>
     /// Inspects a local RPM file under a declared staging root and returns its confirmation token.
     /// </summary>
     /// <param name="sshCommandService">The SSH command service.</param>

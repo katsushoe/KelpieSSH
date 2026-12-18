@@ -1753,7 +1753,9 @@ public sealed class AllowedCommandProviderTests
         commandText.Should().NotContain("python3");
         var script = DecodeEmbeddedShellScript(commandText);
         script.Should().Contain("backupCreated=%s");
-        script.Should().Contain("tar -C \"$root\" -czf \"$backup_path\" -T \"$list_path\"");
+        script.Should().Contain("tar -C \"$base\" -czf \"$backup_path\" -T \"$list_path\"");
+        script.Should().Contain("printf './%s\\n' \"$rel\"");
+        script.Should().Contain("chmod 0640 \"$backup_path\"");
         command.RiskLevel.Should().Be(SshCommandRiskLevel.ConfirmRequired);
     }
 

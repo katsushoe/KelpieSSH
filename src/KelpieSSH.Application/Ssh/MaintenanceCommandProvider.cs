@@ -5,7 +5,8 @@ namespace KelpieSSH.Application.Ssh;
 
 /// <summary>
 /// Provides privileged maintenance commands for targets declared in the profile's <c>Maintenance</c> section:
-/// uploaded scripts run as root after a SHA-256 check, read-only database counts and local RPM installation.
+/// uploaded scripts run as root after a SHA-256 check, read-only database counts and integrity checks, service
+/// configuration checks and local RPM installation.
 /// </summary>
 /// <remarks>
 /// Paths, users and allowed values come from the trusted profile and are fixed in the command text; callers only
@@ -24,6 +25,12 @@ public sealed class MaintenanceCommandProvider : IAllowedCommandProvider
     /// <summary>Prefix of the per-database count command names.</summary>
     public const string DatabaseCountPrefix = "maintenance_db_count__";
 
+    /// <summary>Prefix of the per-database integrity check command names.</summary>
+    public const string DatabaseIntegrityPrefix = "maintenance_db_integrity__";
+
+    /// <summary>Prefix of the per-service configuration check command names.</summary>
+    public const string ConfigCheckPrefix = "maintenance_config_check__";
+
     /// <summary>Name of the local RPM inspection command.</summary>
     public const string RpmInspectCommand = "rpm_local_inspect";
 
@@ -31,11 +38,14 @@ public sealed class MaintenanceCommandProvider : IAllowedCommandProvider
     public const string RpmInstallCommand = "rpm_local_install";
 
     private const string Sha256Pattern = "^[0-9a-f]{64}$";
+    private const string VersionPattern = "^[0-9]{1,4}(\\.[0-9]{1,4}){0,3}(-[0-9]{1,4})?$";
     private const string DirectionPattern = "^(install|upgrade|downgrade)$";
     private const string PathSegmentPattern = "[A-Za-z0-9_+-][A-Za-z0-9_.+-]*";
     private static readonly TimeSpan RpmInspectTimeout = TimeSpan.FromSeconds(120);
     private static readonly TimeSpan RpmInstallTimeout = TimeSpan.FromSeconds(900);
     private static readonly TimeSpan DatabaseCountTimeout = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan DatabaseIntegrityTimeout = TimeSpan.FromSeconds(600);
+    private static readonly TimeSpan ConfigCheckTimeout = TimeSpan.FromSeconds(90);
 
     /// <inheritdoc />
     public IReadOnlyCollection<string> OsFamilies { get; } = ["*"];
@@ -83,6 +93,24 @@ public sealed class MaintenanceCommandProvider : IAllowedCommandProvider
                 $"sudo -n -u {Quote(database.RunAs)} sh -c \"printf %s '{Encode(DatabaseCountScript)}' | base64 -d | sh -s -- {Quote(database.Path)} {{table}} {Quote(name)}\"",
                 DatabaseCountTimeout,
                 [new AllowedCommandParameterDefinition("table", MaxLength: 64, Pattern: tablePattern)]));
+            commands.Add(new(
+                DatabaseIntegrityPrefix + name,
+                $"sudo -n -u {Quote(database.RunAs)} sh -c \"printf %s '{Encode(DatabaseIntegrityScript)}' | base64 -d | sh -s -- {Quote(database.Path)} {Quote(name)}\"",
+                DatabaseIntegrityTimeout));
+        }
+
+        foreach (var (name, check) in maintenance.ConfigChecks ?? [])
+        {
+            var hasVersion = check.Executable.Contains(SshConnectionMaintenanceOptions.VersionPlaceholder, StringComparison.Ordinal);
+            // The caller's version is quoted on its own between the two fixed, quoted halves of the path.
+            var executable = string.Join(
+                SshConnectionMaintenanceOptions.VersionPlaceholder,
+                check.Executable.Split(SshConnectionMaintenanceOptions.VersionPlaceholder).Select(Quote));
+            commands.Add(new(
+                ConfigCheckPrefix + name,
+                CreateEncodedSudoShellCommand(PhpFpmConfigCheckScript, $"{executable} {Quote(check.ConfigFile)} {Quote(check.IniFile ?? string.Empty)} {Quote(name)}"),
+                ConfigCheckTimeout,
+                hasVersion ? [new AllowedCommandParameterDefinition("version", MaxLength: 32, Pattern: VersionPattern)] : []));
         }
 
         var roots = maintenance.LocalPackages?.StagingRoots ?? [];
@@ -297,6 +325,88 @@ if [ "$code" -ne 0 ]; then
 fi
 
 printf 'count=%s\n' "$count"
+""";
+
+    private const string DatabaseIntegrityScript = """
+db="$1"
+name="$2"
+
+printf 'database=%s\n' "$name"
+if [ ! -f "$db" ]; then
+    printf 'exists=false\n'
+    exit 2
+fi
+
+if ! command -v sqlite3 >/dev/null 2>&1; then
+    printf 'sqlite3Available=false\n'
+    exit 2
+fi
+
+result=$(timeout 570 sqlite3 -readonly -batch -noheader "$db" "PRAGMA integrity_check(20);" 2>&1 < /dev/null)
+code=$?
+if [ "$code" -ne 0 ]; then
+    printf 'error=%s\n' "$(printf '%s' "$result" | head -n 1 | cut -c1-200)"
+    exit "$code"
+fi
+
+if [ "$result" = "ok" ]; then
+    printf 'integrity=ok\n'
+    exit 0
+fi
+
+printf 'integrity=failed\n'
+printf -- '--- problems (first 20) ---\n'
+printf '%s\n' "$result" | head -n 20 | cut -c1-300
+exit 3
+""";
+
+    private const string PhpFpmConfigCheckScript = """
+executable="$1"
+config="$2"
+ini="$3"
+name="$4"
+
+# The binary runs as root and loads the extensions named in the ini file, so every part of these paths
+# must be changeable by root only.
+require_root_only() {
+    current=$(readlink -f -- "$1")
+    if [ -z "$current" ] || [ ! -f "$current" ]; then
+        printf 'error=not a regular file: %s\n' "$1"
+        exit 2
+    fi
+    while :; do
+        owner=$(stat -c '%u' "$current")
+        mode=$(stat -c '%a' "$current")
+        if [ "$owner" != "0" ] || [ $(( 0$mode & 022 )) -ne 0 ]; then
+            printf 'error=not owned by root or writable by others: %s\n' "$current"
+            exit 4
+        fi
+        [ "$current" = "/" ] && break
+        current=$(dirname "$current")
+    done
+}
+
+printf 'check=%s\n' "$name"
+printf 'executable=%s\n' "$executable"
+printf 'configFile=%s\n' "$config"
+printf 'iniFile=%s\n' "$ini"
+require_root_only "$executable"
+require_root_only "$config"
+[ -z "$ini" ] || require_root_only "$ini"
+
+umask 022
+printf 'version=%s\n' "$(timeout 20 "$executable" -n -v < /dev/null 2>&1 | head -n 1 | cut -c1-160)"
+if [ -n "$ini" ]; then
+    output=$(timeout 60 "$executable" -t "--fpm-config=$config" "--php-ini=$ini" < /dev/null 2>&1)
+else
+    output=$(timeout 60 "$executable" -t "--fpm-config=$config" < /dev/null 2>&1)
+fi
+code=$?
+printf 'testExitCode=%s\n' "$code"
+printf 'configValid=%s\n' "$([ "$code" -eq 0 ] && printf true || printf false)"
+printf -- '--- output (last 8000 bytes) ---\n'
+printf '%s\n' "$output" | tail -c 8000
+exit "$code"
 """;
 
     private const string RpmCommonFunctions = """

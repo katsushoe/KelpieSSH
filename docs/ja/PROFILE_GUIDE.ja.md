@@ -271,7 +271,7 @@ kelpiemcp forget vps01
 | `Services.Nginx.Port` | いいえ | integer | なし | 設定時は `1` から `65535`。 |
 | `Services.Nginx.Root` | いいえ | string | なし | Web public root。`WebPublicSites` 未設定時に `WebUser` role でも使います。 |
 | `Terminal.Enabled` | いいえ | boolean | `true` | `false` にすると `ssh_terminal_open` がこのプロファイルを拒否します。sudo権限を持つアカウントのプロファイルに使います。 |
-| `Maintenance` | いいえ | object | 空object | `ssh_maintenance_*`、`ssh_database_readonly_count`、`ssh_rpm_local_*` の対象を宣言します。[`Maintenance`](#maintenance) を参照。 |
+| `Maintenance` | いいえ | object | 空object | `ssh_maintenance_*`、`ssh_database_readonly_*`、`ssh_php_fpm_config_test`、`ssh_rpm_local_*` の対象を宣言します。[`Maintenance`](#maintenance) を参照。 |
 | `WebPublicSites` | いいえ | dictionary object or array | provider default site | Provider default site は `/var/www/html` の `default` site。安全な静的拡張子を既定許可します。 |
 | `WebPublicSites.<siteKey>.SiteKey` | object form では いいえ | string | dictionary key | Array item では必須。空不可。 |
 | `WebPublicSites.<siteKey>.DisplayName` | いいえ | string | `siteKey` | 表示用 site label。 |
@@ -984,6 +984,14 @@ Service-specific defaults です。
         "Tables": [ "players" ]
       }
     },
+    "ConfigChecks": {
+      "php85": {
+        "Engine": "php-fpm",
+        "Executable": "/opt/akatsukisoft/php85/{version}/sbin/php-fpm",
+        "ConfigFile": "/etc/php-fpm.conf",
+        "IniFile": "/etc/opt/akatsukisoft/php85/php.ini"
+      }
+    },
     "LocalPackages": {
       "StagingRoots": [ "/home/alma/rpm-staging" ]
     }
@@ -1002,6 +1010,10 @@ Service-specific defaults です。
 | `Maintenance.Databases.<name>.Path` | はい | なし | DBファイルの絶対パス。 |
 | `Maintenance.Databases.<name>.RunAs` | はい | なし | DBを読み取り専用で開くサービスユーザー。`root` は不可。プロファイルのアカウントに、このユーザーとしてコマンドを実行するsudo権限が必要です。 |
 | `Maintenance.Databases.<name>.Tables` | いいえ | 空 | 件数を数えてよいテーブル。空なら任意の識別子。 |
+| `Maintenance.ConfigChecks.<name>.Engine` | いいえ | `php-fpm` | `php-fpm` のみ。 |
+| `Maintenance.ConfigChecks.<name>.Executable` | はい | なし | `ssh_php_fpm_config_test` が実行する `php-fpm` の絶対パス。1つの階層だけ `{version}` にでき、呼び出し側が版を選びます。 |
+| `Maintenance.ConfigChecks.<name>.ConfigFile` | はい | なし | php-fpm設定ファイルの絶対パス。 |
+| `Maintenance.ConfigChecks.<name>.IniFile` | いいえ | 空 | php.iniの絶対パス。空ならバイナリの既定値。 |
 | `Maintenance.LocalPackages.StagingRoots` | いいえ | 空 | ローカル `.rpm` を検査・導入してよいディレクトリ（dnf・yum・zypperのプロファイル）。 |
 
 `Maintenance` の変更は `profile_reload` で権限拡大として扱い、管理者の確認が必要です。項目ごと削除した場合は権限縮小です。

@@ -13,6 +13,7 @@ ADR-0018 で、sudo権限はターミナルを開けないプロファイルの�
 - 特権で実行する操作は、入力を `/var/lib/kelpie` 配下のroot専用ディレクトリへコピーし、コピーのSHA-256を照合して、コピーだけを使います。検査後に差し替えられたファイルは実行・導入されません。
 - 変更を伴う操作は、対象とSHA-256に結び付いた確認トークン（`maintenance_script_run:<script>:<file>:<action>:<sha256>`、`rpm_local_install:<sha256>:<direction>`）を返す検査ツールを通し、実行ツールはそのトークンだけを受け付けます。
 - `ssh_rpm_local_install` は、導入済みパッケージのファイルと新しいRPMを `/var/backups/kelpie/rpm/<name>/<時刻>/` へバックアップし、失敗したら導入しません。導入後に `rpm -V` を実行し、サービスは再起動しません。
+- 2026-12-19追加: `ssh_database_readonly_integrity_check` は宣言済みのDBを使い、`Maintenance.ConfigChecks` は `php-fpm -t` の実行を宣言します。呼び出し側が選べるのはバイナリのパスの版の部分だけで、バイナリ・設定・すべての親ディレクトリをrootだけが変更できる場合に限り実行します。
 - 特権実行の開始と終了は、system journal（タグ `kelpie-audit`）と `kelpiemcp.log` に記録します。
 - `Maintenance` の変更は `profile_reload` で権限拡大、削除は権限縮小として扱います。
 - `ssh_backup_run` はシンボリックリンクをリンクのまま保存するようにし、CLIのリンクやunitの別名も復元できるようにしました。

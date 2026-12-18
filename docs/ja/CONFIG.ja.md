@@ -313,7 +313,8 @@ Deployment記録にはパス、ハッシュ、トランザクション情報を�
 | :--- | :--- | :--- |
 | `Terminal.Enabled` | `true` | `false`で`ssh_terminal_open`を拒否します。有効へ戻す変更は権限拡大です。 |
 | `Maintenance.Scripts` | `{}` | rootで実行できるアップロード済みスクリプト。`Directory`、`FilePattern`、`Actions`、`TimeoutSeconds=600`（1〜3600）。 |
-| `Maintenance.Databases` | `{}` | 読み取り専用で件数を数えられるSQLite DB。`Engine="sqlite"`、`Path`、`RunAs`（root不可）、`Tables=[]`。 |
+| `Maintenance.Databases` | `{}` | 読み取り専用で件数確認と整合性検査ができるSQLite DB。`Engine="sqlite"`、`Path`、`RunAs`（root不可）、`Tables=[]`。 |
+| `Maintenance.ConfigChecks` | なし | rootで実行するphp-fpm設定検査。`Engine="php-fpm"`、`Executable`（1階層だけ`{version}`可）、`ConfigFile`、`IniFile`。 |
 | `Maintenance.LocalPackages.StagingRoots` | `[]` | ローカルRPMを検査・導入できるディレクトリ。 |
 
 名前、パス、形式が不正なプロファイルは読み込みを拒否します。`Maintenance`の追加と変更は権限拡大で、`profile_reload`時に管理者の確認が必要です。全項目と例は[PROFILE_GUIDE.ja.md](PROFILE_GUIDE.ja.md#maintenance)を参照してください。

@@ -40,6 +40,8 @@ public sealed class MaintenanceCommandProviderTests
             "maintenance_script_check__wonderdungeon-prod",
             "maintenance_script_run__wonderdungeon-prod",
             "maintenance_db_count__wonderdungeon",
+            "maintenance_db_integrity__wonderdungeon",
+            "maintenance_config_check__php85",
             MaintenanceCommandProvider.RpmInspectCommand,
             MaintenanceCommandProvider.RpmInstallCommand,
         ]);
@@ -88,6 +90,55 @@ public sealed class MaintenanceCommandProviderTests
         text.Should().Contain("'/var/lib/wonderdungeon/online.db' 'players' 'wonderdungeon'");
         ((Action)(() => command.BuildCommandText(new Dictionary<string, string> { ["table"] = "sqlite_master" })))
             .Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void DatabaseIntegrityCheck_ShouldOpenTheDeclaredDatabaseReadOnlyAsTheDeclaredUser()
+    {
+        var command = CreateCatalog()["maintenance_db_integrity__wonderdungeon"];
+
+        command.RiskLevel.Should().Be(SshCommandRiskLevel.ReadOnly);
+        command.BuildCommandText().Should().StartWith("sudo -n -u 'wonderdungeon' sh -c ")
+            .And.Contain("'/var/lib/wonderdungeon/online.db' 'wonderdungeon'");
+        DecodeScript(command).Should().Contain("sqlite3 -readonly");
+    }
+
+    [Fact]
+    public void ConfigCheck_ShouldOnlyLetTheCallerChooseTheVersion()
+    {
+        var command = CreateCatalog()["maintenance_config_check__php85"];
+
+        command.RiskLevel.Should().Be(SshCommandRiskLevel.ReadOnly);
+        command.BuildCommandText(new Dictionary<string, string> { ["version"] = "8.5.14" })
+            .Should().Contain("'/opt/akatsukisoft/php85/''8.5.14''/sbin/php-fpm' '/etc/php-fpm.conf' '/etc/opt/akatsukisoft/php85/php.ini' 'php85'");
+        ((Action)(() => command.BuildCommandText())).Should().Throw<InvalidOperationException>();
+        foreach (var version in new[] { "..", "../8", "8.5/x", "8.5.14;id", "" })
+        {
+            ((Action)(() => command.BuildCommandText(new Dictionary<string, string> { ["version"] = version })))
+                .Should().Throw<InvalidOperationException>(version);
+        }
+    }
+
+    [Fact]
+    public void ConfigCheck_WithoutAVersionPlaceholder_ShouldTakeNoArguments()
+    {
+        var options = CreateMaintenance();
+        options.ConfigChecks!["php85"].Executable = "/usr/sbin/php-fpm";
+        options.ConfigChecks["php85"].IniFile = string.Empty;
+        options.Validate();
+        var command = new MaintenanceCommandProvider().GetCommands(CreateProfile(options))
+            .Single(candidate => candidate.Name == "maintenance_config_check__php85");
+
+        command.BuildCommandText().Should().Contain("'/usr/sbin/php-fpm' '/etc/php-fpm.conf' '' 'php85'");
+    }
+
+    [Fact]
+    public void AuthorizationSnapshot_WithoutConfigChecks_ShouldKeepTheFormatOfEarlierVersions()
+    {
+        var options = CreateMaintenance();
+        options.ConfigChecks = null;
+
+        SshProfileAuthorizationSnapshot.FromProfile(CreateProfile(options)).MaintenancePolicy.Should().NotContain("ConfigChecks");
     }
 
     [Theory]
@@ -157,6 +208,13 @@ public sealed class MaintenanceCommandProviderTests
         Invalid(options => options.Databases["db"].RunAs = "root");
         Invalid(options => options.Databases["db"].Tables = ["players; drop"]);
         Invalid(options => options.LocalPackages.StagingRoots = ["/home/alma/'x"]);
+        Invalid(options => options.ConfigChecks!["php"].Engine = "nginx");
+        Invalid(options => options.ConfigChecks!["php"].Executable = "/opt/php/{version}/bin/sh");
+        Invalid(options => options.ConfigChecks!["php"].Executable = "/opt/{version}/{version}/php-fpm");
+        Invalid(options => options.ConfigChecks!["php"].Executable = "/opt/php{version}/php-fpm");
+        Invalid(options => options.ConfigChecks!["php"].Executable = "/opt/../php-fpm");
+        Invalid(options => options.ConfigChecks!["php"].ConfigFile = "");
+        Invalid(options => options.ConfigChecks!["php"].IniFile = "php.ini");
 
         static void Invalid(Action<SshConnectionMaintenanceOptions> change)
         {
@@ -164,6 +222,7 @@ public sealed class MaintenanceCommandProviderTests
             {
                 Scripts = { ["x"] = new MaintenanceScriptOptions { Directory = "/tmp/upload", FilePattern = "^a\\.sh$", Actions = ["check"] } },
                 Databases = { ["db"] = new MaintenanceDatabaseOptions { Path = "/var/lib/app/app.db", RunAs = "app" } },
+                ConfigChecks = new() { ["php"] = new MaintenanceConfigCheckOptions { Executable = "/opt/php/{version}/sbin/php-fpm", ConfigFile = "/etc/php-fpm.conf" } },
             };
             change(options);
             ((Action)options.Validate).Should().Throw<InvalidOperationException>();
@@ -325,6 +384,15 @@ public sealed class MaintenanceCommandProviderTests
                     Path = "/var/lib/wonderdungeon/online.db",
                     RunAs = "wonderdungeon",
                     Tables = ["players", "sessions"],
+                },
+            },
+            ConfigChecks = new()
+            {
+                ["php85"] = new MaintenanceConfigCheckOptions
+                {
+                    Executable = "/opt/akatsukisoft/php85/{version}/sbin/php-fpm",
+                    ConfigFile = "/etc/php-fpm.conf",
+                    IniFile = "/etc/opt/akatsukisoft/php85/php.ini",
                 },
             },
             LocalPackages = new MaintenanceLocalPackageOptions { StagingRoots = ["/home/alma/rpm-staging"] },

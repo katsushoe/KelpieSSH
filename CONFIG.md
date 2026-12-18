@@ -318,7 +318,8 @@ Two optional profile root objects control privileged work. Both belong to the tr
 | :--- | :--- | :--- |
 | `Terminal.Enabled` | `true` | `false` makes `ssh_terminal_open` refuse the profile. Enabling it again is a privilege expansion. |
 | `Maintenance.Scripts` | `{}` | Uploaded scripts that may run as root: `Directory`, `FilePattern`, `Actions`, `TimeoutSeconds=600` (1 to 3600). |
-| `Maintenance.Databases` | `{}` | SQLite databases that may be counted read-only: `Engine="sqlite"`, `Path`, `RunAs` (not root), `Tables=[]`. |
+| `Maintenance.Databases` | `{}` | SQLite databases that may be counted and integrity-checked read-only: `Engine="sqlite"`, `Path`, `RunAs` (not root), `Tables=[]`. |
+| `Maintenance.ConfigChecks` | none | php-fpm configuration tests run as root: `Engine="php-fpm"`, `Executable` (one segment may be `{version}`), `ConfigFile`, `IniFile`. |
 | `Maintenance.LocalPackages.StagingRoots` | `[]` | Directories local RPM files may be inspected and installed from. |
 
 Invalid names, paths or patterns reject the profile. Adding or changing `Maintenance` is a privilege expansion that needs administrator confirmation on `profile_reload`. See [PROFILE_GUIDE.md](PROFILE_GUIDE.md#maintenance) for every field and an example.

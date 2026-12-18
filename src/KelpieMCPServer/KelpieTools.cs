@@ -189,7 +189,7 @@ public sealed partial class KelpieTools
             return CreateRejectedSshToolResult(
                 profileName,
                 commandName,
-                "Maintenance commands must be called through ssh_maintenance_*, ssh_database_readonly_count and ssh_rpm_local_* tools.");
+                "Maintenance commands must be called through ssh_maintenance_*, ssh_database_readonly_*, ssh_php_fpm_config_test and ssh_rpm_local_* tools.");
         }
 
         if (commandName.StartsWith("audit_", StringComparison.OrdinalIgnoreCase))

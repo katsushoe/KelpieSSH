@@ -175,7 +175,7 @@ public sealed partial class KelpieTools
     }
 
     /// <summary>
-    /// Lists one capability per declared maintenance script and database, so callers can discover the declared names
+    /// Lists one capability per declared maintenance script, database and config check, so callers can discover the declared names
     /// (the command name ends with the declared name, for example maintenance_script_run__wonderdungeon-prod).
     /// </summary>
     private static IEnumerable<SshToolCapability> CreateMaintenanceToolCapabilities(
@@ -191,6 +191,12 @@ public sealed partial class KelpieTools
         foreach (var name in (profile.Maintenance.Databases ?? []).Keys.Order(StringComparer.Ordinal))
         {
             yield return CreateSshToolCapability("ssh_database_readonly_count", MaintenanceCommandProvider.DatabaseCountPrefix + name, commands);
+            yield return CreateSshToolCapability("ssh_database_readonly_integrity_check", MaintenanceCommandProvider.DatabaseIntegrityPrefix + name, commands);
+        }
+
+        foreach (var name in (profile.Maintenance.ConfigChecks ?? []).Keys.Order(StringComparer.Ordinal))
+        {
+            yield return CreateSshToolCapability("ssh_php_fpm_config_test", MaintenanceCommandProvider.ConfigCheckPrefix + name, commands);
         }
     }
 

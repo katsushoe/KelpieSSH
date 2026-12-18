@@ -19,11 +19,18 @@ public sealed class SshConnectionMaintenanceOptions
     internal const string AbsolutePathPattern = "^/[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*){0,11}$";
     internal const int MaxScriptTimeoutSeconds = 3600;
 
+    /// <summary>Placeholder for the installed version, allowed once as a whole segment of a config check executable path.</summary>
+    internal const string VersionPlaceholder = "{version}";
+
     /// <summary>Gets or sets uploaded scripts that may be run as root, keyed by script name.</summary>
     public Dictionary<string, MaintenanceScriptOptions> Scripts { get; set; } = new(StringComparer.Ordinal);
 
     /// <summary>Gets or sets databases that may be counted read-only, keyed by database name.</summary>
     public Dictionary<string, MaintenanceDatabaseOptions> Databases { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>Gets or sets service configuration checks that run an installed binary as root, keyed by check name.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, MaintenanceConfigCheckOptions>? ConfigChecks { get; set; }
 
     /// <summary>Gets or sets local package installation settings.</summary>
     public MaintenanceLocalPackageOptions LocalPackages { get; set; } = new();
@@ -31,6 +38,7 @@ public sealed class SshConnectionMaintenanceOptions
     /// <summary>Gets a value indicating whether no maintenance target is declared.</summary>
     public bool IsEmpty => (Scripts?.Count ?? 0) == 0
         && (Databases?.Count ?? 0) == 0
+        && (ConfigChecks?.Count ?? 0) == 0
         && (LocalPackages?.StagingRoots?.Count ?? 0) == 0;
 
     /// <summary>
@@ -95,6 +103,30 @@ public sealed class SshConnectionMaintenanceOptions
             foreach (var table in database.Tables ?? [])
             {
                 Require(table, IdentifierPattern, $"Maintenance database {name} table");
+            }
+        }
+
+        foreach (var (name, check) in ConfigChecks ?? [])
+        {
+            Require(name, NamePattern, "Maintenance config check name");
+            ArgumentNullException.ThrowIfNull(check, $"Maintenance config check {name}");
+            if (!string.Equals(check.Engine, "php-fpm", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException($"Maintenance config check {name} Engine must be php-fpm.");
+            }
+
+            var segments = (check.Executable ?? string.Empty).Split('/');
+            if (segments.Count(segment => segment == VersionPlaceholder) > 1)
+            {
+                throw new InvalidOperationException($"Maintenance config check {name} Executable may contain {VersionPlaceholder} only once.");
+            }
+
+            RequirePath(string.Join('/', segments.Select(segment => segment == VersionPlaceholder ? "0" : segment)), $"Maintenance config check {name} Executable");
+            Require(segments[^1], "^php-fpm[0-9.]*$", $"Maintenance config check {name} Executable file name");
+            RequirePath(check.ConfigFile, $"Maintenance config check {name} ConfigFile");
+            if (!string.IsNullOrEmpty(check.IniFile))
+            {
+                RequirePath(check.IniFile, $"Maintenance config check {name} IniFile");
             }
         }
 
@@ -178,6 +210,24 @@ public sealed class MaintenanceDatabaseOptions
 
     /// <summary>Gets or sets the tables that may be counted. Empty allows any table name.</summary>
     public List<string> Tables { get; set; } = [];
+}
+
+/// <summary>
+/// Represents a service configuration check that runs an installed, root-owned binary in its test mode.
+/// </summary>
+public sealed class MaintenanceConfigCheckOptions
+{
+    /// <summary>Gets or sets the check engine. Only php-fpm is supported.</summary>
+    public string Engine { get; set; } = "php-fpm";
+
+    /// <summary>Gets or sets the binary path. One whole segment may be <c>{version}</c>, chosen by the caller.</summary>
+    public string Executable { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the php-fpm configuration file.</summary>
+    public string ConfigFile { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the php.ini file. Empty uses the binary's default.</summary>
+    public string IniFile { get; set; } = string.Empty;
 }
 
 /// <summary>
