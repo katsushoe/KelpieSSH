@@ -221,6 +221,33 @@ public sealed class MaintenanceCommandProviderTests
         profile.Maintenance.LocalPackages.StagingRoots.Should().Equal("/home/alma/rpm-staging");
     }
 
+    [Theory]
+    [InlineData("maintenance_script_check__wonderdungeon-prod")]
+    [InlineData("maintenance_script_run__wonderdungeon-prod")]
+    [InlineData(MaintenanceCommandProvider.RpmInspectCommand)]
+    [InlineData(MaintenanceCommandProvider.RpmInstallCommand)]
+    public void PrivilegedCopies_ShouldNotFollowSymbolicLinksAndShouldBeBounded(string commandName)
+    {
+        var script = DecodeScript(CreateCatalog()[commandName]);
+
+        script.Should().Contain("cp -P --");
+        script.Should().Contain("ulimit -f");
+        script.Should().MatchRegex(@"\[ -L ""\$(2|pkg)"" \] \|\| \[ ! -f ""\$(2|pkg)"" \]");
+        script.Should().NotContain("cp -- \"$path\"");
+        script.Should().NotContain("cp -- \"$src\"");
+    }
+
+    [Fact]
+    public void RpmInstall_ShouldRefuseToInstallWhenAnyBackupStepFails()
+    {
+        var script = DecodeScript(CreateCatalog()[MaintenanceCommandProvider.RpmInstallCommand]);
+
+        script.Should().Contain("mkdir -p \"$backup_dir\" || backup_failed");
+        script.Should().Contain("cp -- \"$pkg\" \"$backup_dir/new-$nevra.rpm\" || backup_failed");
+        script.IndexOf("backup_failed()", StringComparison.Ordinal).Should()
+            .BeLessThan(script.IndexOf("exec rpm -U", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void RemoteScripts_ShouldBeValidPosixShell()
     {
@@ -249,6 +276,13 @@ public sealed class MaintenanceCommandProviderTests
             process.WaitForExit(10000);
             process.ExitCode.Should().Be(0, $"{command.Name}: {error}");
         }
+    }
+
+    private static string DecodeScript(AllowedCommandDefinition command)
+    {
+        var match = Regex.Match(command.CommandTemplate, "printf %s '([A-Za-z0-9+/=]+)'");
+        match.Success.Should().BeTrue(command.Name);
+        return Encoding.UTF8.GetString(Convert.FromBase64String(match.Groups[1].Value));
     }
 
     private static string? FindShell()

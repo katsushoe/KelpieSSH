@@ -158,7 +158,22 @@ public sealed class MaintenanceCommandProvider : IAllowedCommandProvider
         return $"sudo -n sh -c \"printf %s '{Encode(script)}' | base64 -d | sh -s -- {arguments}\"";
     }
 
-    private const string ScriptCheckScript = """
+    private const string CopyScriptFunction = """
+# Copies without following symbolic links, bounded in size and time, and refuses anything but a regular file.
+# The upload directory is writable by another account, so the file may be swapped after the first check.
+copy_script() {
+    if ! ( ulimit -f 65536; exec timeout 120 cp -P -- "$1" "$2" ) < /dev/null 2>/dev/null \
+        || [ -L "$2" ] || [ ! -f "$2" ] || [ "$(stat -c '%s' "$2")" -gt 33554432 ]; then
+        rm -f "$2"
+        printf 'exists=false\n'
+        printf 'error=the file is not a regular file of at most 32 MiB\n'
+        return 1
+    fi
+}
+
+""";
+
+    private const string ScriptCheckScript = CopyScriptFunction + """
 dir="$1"
 file="$2"
 action="$3"
@@ -177,12 +192,18 @@ if [ -L "$path" ] || [ ! -f "$path" ]; then
     exit 2
 fi
 
+umask 077
+mkdir -p /var/lib/kelpie/maintenance
+chmod 0700 /var/lib/kelpie /var/lib/kelpie/maintenance 2>/dev/null
+work=$(mktemp -d /var/lib/kelpie/maintenance/check.XXXXXX) || exit 1
+trap 'rm -rf "$work"' EXIT
+copy_script "$path" "$work/script" || exit 2
 printf 'exists=true\n'
 printf 'owner=%s\n' "$(stat -c '%U:%G' "$path")"
 printf 'mode=%s\n' "$(stat -c '%a' "$path")"
-printf 'size=%s\n' "$(stat -c '%s' "$path")"
-printf 'interpreter=%s\n' "$(head -n 1 "$path" | sed -n 's/^#!//p' | tr -d '\r' | cut -c1-120)"
-actual=$(sha256sum "$path" | cut -d ' ' -f 1)
+printf 'size=%s\n' "$(stat -c '%s' "$work/script")"
+printf 'interpreter=%s\n' "$(head -n 1 "$work/script" | sed -n 's/^#!//p' | tr -d '\r' | cut -c1-120)"
+actual=$(sha256sum "$work/script" | cut -d ' ' -f 1)
 printf 'sha256=%s\n' "$actual"
 if [ "$actual" != "$expected" ]; then
     printf 'sha256Matches=false\n'
@@ -194,7 +215,7 @@ printf 'requiresConfirmation=true\n'
 printf 'confirmation=maintenance_script_run:%s:%s:%s:%s\n' "$name" "$file" "$action" "$expected"
 """;
 
-    private const string ScriptRunScript = """
+    private const string ScriptRunScript = CopyScriptFunction + """
 dir="$1"
 file="$2"
 action="$3"
@@ -221,7 +242,7 @@ mkdir -p /var/lib/kelpie/maintenance
 chmod 0700 /var/lib/kelpie /var/lib/kelpie/maintenance 2>/dev/null
 work=$(mktemp -d /var/lib/kelpie/maintenance/run.XXXXXX) || exit 1
 trap 'rm -rf "$work"' EXIT
-cp -- "$path" "$work/$file" || exit 1
+copy_script "$path" "$work/$file" || { printf 'executed=false\n'; exit 2; }
 chmod 0700 "$work/$file"
 actual=$(sha256sum "$work/$file" | cut -d ' ' -f 1)
 printf 'sha256=%s\n' "$actual"
@@ -299,7 +320,13 @@ prepare_copy() {
     work=$(mktemp -d /var/lib/kelpie/rpm-staging/work.XXXXXX) || exit 1
     trap 'rm -rf "$work"' EXIT
     pkg="$work/package.rpm"
-    cp -- "$src" "$pkg" || exit 1
+    # Copy without following symbolic links, bounded in size and time; only a regular file is accepted.
+    if ! ( ulimit -f 8388608; exec timeout 600 cp -P -- "$src" "$pkg" ) < /dev/null 2>/dev/null \
+        || [ -L "$pkg" ] || [ ! -f "$pkg" ] || [ "$(stat -c '%s' "$pkg")" -gt 4294967296 ]; then
+        printf 'exists=false\n'
+        printf 'error=the file is not a regular file of at most 4 GiB\n'
+        exit 2
+    fi
     actual=$(sha256sum "$pkg" | cut -d ' ' -f 1)
     printf 'exists=true\n'
     printf 'sha256=%s\n' "$actual"
@@ -388,12 +415,20 @@ fi
 
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 backup_dir="/var/backups/kelpie/rpm/$name/$stamp"
-mkdir -p "$backup_dir" && chmod 0700 /var/backups/kelpie/rpm "/var/backups/kelpie/rpm/$name" "$backup_dir"
-cp -- "$pkg" "$backup_dir/new-$nevra.rpm"
+backup_failed() {
+    printf 'backupCreated=false\n'
+    printf 'error=backup failed: %s\n' "$1"
+    logger -t kelpie-audit "rpm_local_install refused package=$nevra reason=backup-failed actor=$actor"
+    exit 5
+}
+
+mkdir -p "$backup_dir" || backup_failed "cannot create $backup_dir"
+chmod 0700 /var/backups/kelpie/rpm "/var/backups/kelpie/rpm/$name" "$backup_dir" || backup_failed "cannot restrict $backup_dir"
+cp -- "$pkg" "$backup_dir/new-$nevra.rpm" || backup_failed "cannot copy the new package"
 if [ -n "$installed" ]; then
-    printf '%s\n' "$installed" > "$backup_dir/installed-before.txt"
-    rpm -qi "$name" > "$backup_dir/installed-info.txt" 2>&1
-    rpm -q --scripts "$name" > "$backup_dir/installed-scriptlets.txt" 2>&1
+    printf '%s\n' "$installed" > "$backup_dir/installed-before.txt" || backup_failed "cannot record the installed version"
+    rpm -qi "$name" > "$backup_dir/installed-info.txt" 2>&1 || backup_failed "cannot record the installed package information"
+    rpm -q --scripts "$name" > "$backup_dir/installed-scriptlets.txt" 2>&1 || backup_failed "cannot record the installed scriptlets"
     rpm -ql "$name" | while IFS= read -r file; do
         if [ -e "$file" ] || [ -L "$file" ]; then
             printf '%s\n' "$file"
@@ -404,10 +439,7 @@ if [ -n "$installed" ]; then
     tar_code=$?
     printf 'backupFiles=%s\n' "$(wc -l < "$backup_dir/installed-files.list" | tr -d ' ')"
     if [ "$tar_code" -ne 0 ]; then
-        printf 'backupCreated=false\n'
-        printf 'error=%s\n' "$(head -n 1 "$work/tar.log" | cut -c1-200)"
-        logger -t kelpie-audit "rpm_local_install refused package=$nevra reason=backup-failed actor=$actor"
-        exit 5
+        backup_failed "$(head -n 1 "$work/tar.log" | cut -c1-200)"
     fi
 fi
 
