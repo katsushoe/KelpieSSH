@@ -1658,6 +1658,41 @@ printf 'chainBreaks=%s\n' "$breaks"
 [ "$breaks" -eq 0 ] || exit 1
 """;
 
+    private const string AuditJournalExportScript = """
+limit="$1"
+LC_ALL=C
+export LC_ALL
+
+printf 'exportVersion=1\n'
+printf 'auditSource=journal\n'
+if ! command -v journalctl >/dev/null 2>&1; then
+    printf 'journalAvailable=false\n'
+    exit 2
+fi
+
+printf 'journalAvailable=true\n'
+printf 'journalPersistent=%s\n' "$([ -d /var/log/journal ] && printf true || printf false)"
+
+# Only entries written by root count: any user can run logger with the same tag.
+if ! entries=$(journalctl -q --no-pager -o short-iso -n "$limit" _UID=0 -t kelpie-audit -t kelpie-helper-update 2>/dev/null); then
+    printf 'readable=false\n'
+    exit 3
+fi
+
+printf 'readable=true\n'
+# The second field is the host name, which is not exported.
+printf '%s\n' "$entries" | tr -d '\000-\010\013-\037\177' | awk '
+NF > 2 {
+    time = $1
+    $1 = ""
+    $2 = ""
+    sub(/^ +/, "")
+    count++
+    printf "record=%d:%s %s\n", count, time, substr($0, 1, 600)
+}
+END { printf "records=%d\n", count }'
+""";
+
     private const string AuditExportScript = """
 path="$1"
 limit="$2"
@@ -2049,6 +2084,13 @@ exit "$code"
             TimeSpan.FromSeconds(30),
             [
                 new AllowedCommandParameterDefinition("logPath", MaxLength: 180, Pattern: AuditLogPathPattern),
+                new AllowedCommandParameterDefinition("limit", Pattern: BoundedListLimitPattern),
+            ]),
+        new(
+            "audit_journal_export",
+            CreateEncodedSudoShellCommand(AuditJournalExportScript, "{limit}"),
+            TimeSpan.FromSeconds(30),
+            [
                 new AllowedCommandParameterDefinition("limit", Pattern: BoundedListLimitPattern),
             ]),
         new(

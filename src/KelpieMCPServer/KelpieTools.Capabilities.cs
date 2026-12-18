@@ -108,7 +108,7 @@ public sealed partial class KelpieTools
             CreateSshToolCapability("ssh_rpm_local_inspect", MaintenanceCommandProvider.RpmInspectCommand, commands),
             CreateSshToolCapability("ssh_rpm_local_install", MaintenanceCommandProvider.RpmInstallCommand, commands),
             CreateSshToolCapability("ssh_audit_verify", "audit_verify", commands),
-            CreateSshToolCapability("ssh_audit_export", "audit_export", commands),
+            CreateSshToolCapability("ssh_audit_export", "audit_journal_export", commands),
             CreateSshToolCapability("ssh_check_http_local", "check_http_local", commands),
             CreateSshToolCapability("ssh_check_tcp_connect_local", "check_tcp_connect_local", commands),
             CreateSshToolCapability("ssh_get_listening_ports", "get_listening_ports", commands),

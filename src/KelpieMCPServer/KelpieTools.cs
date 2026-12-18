@@ -14,6 +14,8 @@ namespace KelpieMCPServer;
 [McpServerToolType]
 public sealed partial class KelpieTools
 {
+    private const string AuditJournalSource = "journal";
+
     /// <summary>
     /// Returns a small response that can be used to verify the MCP server is reachable.
     /// </summary>
@@ -1891,21 +1893,32 @@ public sealed partial class KelpieTools
     /// <param name="sshCommandService">The SSH command service.</param>
     /// <param name="profileCatalog">The SSH profile catalog.</param>
     /// <param name="profileName">The SSH profile name.</param>
-    /// <param name="logPath">The approved audit log path.</param>
+    /// <param name="logPath"><c>journal</c> for the records Kelpie writes to the system journal, or an approved audit log path.</param>
     /// <param name="limit">The maximum records to export.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The SSH command result.</returns>
     [McpServerTool(Name = "ssh_audit_export")]
-    [Description("Exports a sanitized Kelpie audit log summary without raw log bodies.")]
+    [Description("Exports Kelpie audit records from the target. The default source, journal, returns the newest root-written kelpie-audit and kelpie-helper-update entries and needs sudo rights. A /var/log/kelpie/*.log path returns a sanitized summary of that file; KelpieSSH itself does not write one.")]
     public static async Task<SshToolResult> ExportSshAuditAsync(
         SshCommandService sshCommandService,
         ISshConnectionProfileCatalog profileCatalog,
         string profileName,
-        string logPath = "/var/log/kelpie/audit.log",
+        string logPath = AuditJournalSource,
         string limit = "100",
         CancellationToken cancellationToken = default)
     {
         KpLog.Info($"MCP SSH tool called: ssh_audit_export logPath={logPath}, limit={limit}, profile={profileName}");
+        if (string.Equals(logPath, AuditJournalSource, StringComparison.Ordinal))
+        {
+            return await ExecuteSshCommandAsync(
+                sshCommandService,
+                profileCatalog,
+                "audit_journal_export",
+                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["limit"] = limit },
+                profileName,
+                cancellationToken);
+        }
+
         return await ExecuteSshCommandAsync(
             sshCommandService,
             profileCatalog,

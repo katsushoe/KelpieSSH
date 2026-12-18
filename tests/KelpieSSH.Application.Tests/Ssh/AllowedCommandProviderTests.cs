@@ -1843,6 +1843,20 @@ public sealed class AllowedCommandProviderTests
     }
 
     [Fact]
+    public void CommonDiagnosticCommandProvider_ShouldExportOnlyRootWrittenJournalRecords()
+    {
+        var command = new CommonDiagnosticCommandProvider().GetCommands(CreateProfile("rhel", "dnf"))
+            .Single(command => command.Name == "audit_journal_export");
+
+        var commandText = command.BuildCommandText(new Dictionary<string, string> { ["limit"] = "50" });
+
+        commandText.Should().StartWith("sudo -n sh -c");
+        commandText.Should().Contain("sh -s -- '50'");
+        command.RiskLevel.Should().Be(SshCommandRiskLevel.ReadOnly);
+        DecodeEmbeddedShellScript(commandText).Should().Contain("_UID=0 -t kelpie-audit -t kelpie-helper-update");
+    }
+
+    [Fact]
     public void CommonDiagnosticCommandProvider_ShouldRejectAuditPathOutsideKelpieLog()
     {
         var provider = new CommonDiagnosticCommandProvider();

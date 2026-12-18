@@ -2356,6 +2356,7 @@ Kelpie audit log の hash chain を、log 本文なしで検証します。
 
 安全上の注意:
 
+- KelpieSSH自身はhash chain付きのlog fileを書きません。別のツールが作成していなければ `exists=false` が正常です。KelpieSSHの記録は `ssh_audit_export` で読みます。
 - 読み取り専用です。
 - log 本文、実ホスト名、IP、ユーザー名、秘密情報は返しません。
 - `ssh_run_allowed_command` 経由では実行できません。
@@ -2364,12 +2365,17 @@ Kelpie audit log の hash chain を、log 本文なしで検証します。
 
 目的:
 
-Kelpie audit log から support 向けの sanitized summary を出力します。
+対象サーバーの Kelpie 監査記録を出力します。
+
+監査記録の所在:
+
+- PC側: すべてのツール呼び出し、SSHコマンドの開始と終了（終了コード、所要時間）、秘密値を伏せたターミナル入力は、MCPを動かすPCの `<導入先>/logs/kelpiemcp.log` に残ります。
+- サーバー側: 特権の保守操作、ローカルRPMの導入、helperの更新は、開始と終了を system journal（`kelpie-audit`、`kelpie-helper-update`）に記録します。その他の特権コマンドは、journalに `sudo` の記録としてだけ残ります。
 
 入力引数:
 
 - `profileName`: SSH プロファイル名。
-- `logPath`: `/var/log/kelpie` 配下の `.log` file。省略時は `/var/log/kelpie/audit.log`。
+- `logPath`: `journal`（既定）はsystem journalの新しい記録、`/var/log/kelpie` 配下の `.log` file はそのfileの sanitized summary。KelpieSSH自身はこのfileを書きません。
 - `limit`: 最大 export record 数。省略時は `100`、最大 `200`。
 
 確認文字列:
@@ -2379,13 +2385,15 @@ Kelpie audit log から support 向けの sanitized summary を出力します�
 戻り値:
 
 - `SshToolResult`
-- stdout に `exportVersion`, `exists`, `record`, `records` を含みます。
+- `journal` の場合、stdout に `journalAvailable`, `journalPersistent`, `readable`, `record`, `records` を含みます。`journalPersistent=false` は、再起動で記録が消えることを示します。
+- file の場合、stdout に `exportVersion`, `exists`, `record`, `records` を含みます。
 
 安全上の注意:
 
 - 読み取り専用です。
-- allowlist された `timestamp`, `eventType`, `toolName`, `commandName`, `exitCode`, `result`, `riskLevel` だけを出力します。
-- raw log body、秘密情報、host 名、IP、SSH user 名は出力対象にしません。
+- `journal` にはsudo権限と、`Maintenance` または `Expert` modeのプロファイルが必要です。同じタグは誰でも書けるため、rootが書いた記録だけを返します。記録には操作、対象、SHA-256、終了コード、SSHユーザー名が含まれ、host名は含みません。
+- file の場合、allowlist された `timestamp`, `eventType`, `toolName`, `commandName`, `exitCode`, `result`, `riskLevel` だけを出力します。
+- file の場合、raw log body、秘密情報、host 名、IP、SSH user 名は出力対象にしません。
 - `ssh_run_allowed_command` 経由では実行できません。
 
 ### `ssh_check_http_local`

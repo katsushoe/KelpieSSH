@@ -3641,18 +3641,24 @@ The MCP execution result body is the return value sample above, wrapped by the c
 
 Safety notes:
 
+- KelpieSSH does not write a hash-chained log file itself, so `exists=false` is normal unless another tool creates one. Use `ssh_audit_export` for KelpieSSH records.
 - Read-oriented tool. Do not include real host names, user names, secrets, or customer data in committed examples.
 
 #### `ssh_audit_export`
 
 Purpose:
 
-Exports a sanitized Kelpie audit log summary without raw log bodies.
+Exports Kelpie audit records from the target.
+
+Where audit records are:
+
+- PC side: every tool call, SSH command start and end (exit code, duration) and masked terminal input is in `<install directory>/logs/kelpiemcp.log` on the MCP host.
+- Target side: privileged maintenance runs, local RPM installs and helper updates write start and end records to the system journal (`kelpie-audit`, `kelpie-helper-update`). Other privileged commands appear in the journal only as `sudo` entries.
 
 Input arguments:
 
 - `profileName`: SSH profile name.
-- `logPath`: Tool-specific argument of type `string` defined by the MCP schema.
+- `logPath`: `journal` (default) for the newest records in the system journal, or a `.log` file under `/var/log/kelpie` for a sanitized summary of that file. KelpieSSH does not write such a file itself.
 - `limit`: Maximum number of rows to return.
 
 `tools/call` params sample:
@@ -3662,7 +3668,7 @@ Input arguments:
   "name": "ssh_audit_export",
   "arguments": {
     "profileName": "vps01",
-    "logPath": "<value>",
+    "logPath": "journal",
     "limit": 40
   }
 }
@@ -3702,6 +3708,8 @@ The MCP execution result body is the return value sample above, wrapped by the c
 
 Safety notes:
 
+- `journal` needs sudo rights and a profile in `Maintenance` or `Expert` mode. Only entries written by root are returned, because any user can write to the journal with the same tag. Records include the operation, target, SHA-256, exit code and SSH user, but not the host name.
+- stdout contains `journalAvailable`, `journalPersistent`, `readable`, `record` and `records`. `journalPersistent=false` means the records are lost at reboot.
 - Read-oriented tool. Do not include real host names, user names, secrets, or customer data in committed examples.
 
 ### Environment
