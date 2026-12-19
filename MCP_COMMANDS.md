@@ -7497,6 +7497,8 @@ Safety notes:
 
 - The confirmation token binds the normalized local path, remote path, expected hash, owner, mode, and atomic mode. With `preservePermissions: true` the token ends with `:preserve:atomic`, so a token issued without it is not accepted.
 - When the remote helper rejects the write, the error message includes the helper's first `ERROR:` line (at most 200 characters) after `The remote atomic write failed:`.
+- This tool creates no backup: the result's `backupPath` is empty, `web_file_rollback` cannot restore the previous content, and `web_file_commit` is not needed. To revert, write the previous content again with this tool; the result's `previousSha256` identifies it.
+- The result's `owner` and `group` are the destination's actual owner and group after the write (helper 0.2.4.1 or later; earlier helpers return the requested values, which are empty with `preservePermissions`).
 - The MCP server process must already have operating-system read permission for `localPath`.
 - `expectedSha256` verifies the local upload payload; unlike the argument of the same name on `web_file_write`, it is not a precondition for the existing remote file.
 - The fixed 256 MiB local safety limit is independent of the site-specific `MaxWriteBytes`; both limits must allow the file. There is no additional configuration key for the local limit.
