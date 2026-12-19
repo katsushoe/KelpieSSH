@@ -5392,6 +5392,7 @@ KelpieMCPServer process内でlocal通常fileを読み取り、必須のSHA-256�
 - `owner`: `owner[:group]`形式。省略可。
 - `mode`: 3桁octal mode。省略可。
 - `atomic`: `true`必須。既存のatomic Web write providerでdestinationを置き換えます。
+- `preservePermissions`: 省略可、既定は`false`。`true`のとき、既存のdestinationの所有者・グループ・modeを維持します（root所有のfileも含む）。`owner`・`mode`とは併用できず、SSH実行前に拒否します。
 
 引数サンプル:
 
@@ -5422,7 +5423,8 @@ SSH実行前に、file不存在、local reparse point、256 MiB（268,435,456 by
 
 安全上の注意:
 
-- confirmation tokenは、正規化済みlocal path、remote path、expected hash、owner、mode、atomic modeへ束縛されます。
+- confirmation tokenは、正規化済みlocal path、remote path、expected hash、owner、mode、atomic modeへ束縛されます。`preservePermissions: true`のときtokenは`:preserve:atomic`で終わり、指定なしで発行したtokenは受け付けません。
+- remote helperが書き込みを拒否した場合、エラーメッセージの`The remote atomic write failed:`の後に、helperの最初の`ERROR:`行（最大200文字）を含めます。
 - KelpieMCPServer processには、事前に`localPath`のOS読み取り権限が必要です。
 - この`expectedSha256`はlocal upload payloadを検証します。`web_file_write`の同名引数と異なり、既存remote fileに対する事前条件ではありません。
 - 固定のlocal safety上限256 MiBとsite別`MaxWriteBytes`は独立しており、両方がfile sizeを許可する必要があります。local上限用の追加設定キーはありません。

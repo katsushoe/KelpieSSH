@@ -7461,6 +7461,7 @@ Input arguments:
 - `owner`: Optional `owner[:group]`.
 - `mode`: Optional three-digit octal mode.
 - `atomic`: Must be `true`; the destination is replaced through the existing atomic web write provider.
+- `preservePermissions`: Optional, default `false`. When `true`, the helper keeps the owner, group, and mode of the existing destination, including a root-owned file. It cannot be combined with `owner` or `mode`; such a call is rejected before SSH execution.
 
 `tools/call` params sample:
 
@@ -7494,7 +7495,8 @@ Return value:
 
 Safety notes:
 
-- The confirmation token binds the normalized local path, remote path, expected hash, owner, mode, and atomic mode.
+- The confirmation token binds the normalized local path, remote path, expected hash, owner, mode, and atomic mode. With `preservePermissions: true` the token ends with `:preserve:atomic`, so a token issued without it is not accepted.
+- When the remote helper rejects the write, the error message includes the helper's first `ERROR:` line (at most 200 characters) after `The remote atomic write failed:`.
 - The MCP server process must already have operating-system read permission for `localPath`.
 - `expectedSha256` verifies the local upload payload; unlike the argument of the same name on `web_file_write`, it is not a precondition for the existing remote file.
 - The fixed 256 MiB local safety limit is independent of the site-specific `MaxWriteBytes`; both limits must allow the file. There is no additional configuration key for the local limit.

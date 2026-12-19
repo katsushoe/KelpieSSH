@@ -2170,6 +2170,115 @@ public sealed class KelpieToolsSshTests
     }
 
     [Fact]
+    public async Task WriteWebFileFromLocalAsync_WithPreservePermissions_ShouldRequirePreserveTokenAndAskHelperToKeepOwner()
+    {
+        var profile = CreateProfile("vps01", KelpiePolicyMode.Expert);
+        var content = System.Text.Encoding.UTF8.GetBytes("local-upload-fixture");
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(content)).ToLowerInvariant();
+        var localPath = Path.Combine(Path.GetTempPath(), $"kelpie-{Guid.NewGuid():N}.html");
+        await File.WriteAllBytesAsync(localPath, content);
+        try
+        {
+            var runner = new FakeSshCommandRunner([
+                new FakeSshCommandOutput(
+                    StandardOutput: """{"resolvedPath":"/var/www/html/downloads/fixture.html","written":true,"created":false,"overwritten":true,"size":20,"mode":"644","permissionsPreserved":true}""",
+                    StandardError: string.Empty),
+            ]);
+            var service = CreateProviderBackedService(runner);
+            var profiles = new SshConnectionProfileCatalog([profile]);
+            var webProvider = new WebPublicFileProvider();
+            var plainToken = $"web_file_write_from_local:default:/downloads/fixture.html:{Path.GetFullPath(localPath)}:{hash}:atomic";
+
+            var rejected = await KelpieTools.WriteWebFileFromLocalAsync(
+                service, profiles, webProvider, "vps01", "default", localPath, "/downloads/fixture.html", hash, plainToken,
+                contentType: "text/html", preservePermissions: true);
+
+            rejected.Error.Should().Be(
+                $"Confirmation is required: web_file_write_from_local:default:/downloads/fixture.html:{Path.GetFullPath(localPath)}:{hash}:preserve:atomic");
+            runner.LastRequest.Should().BeNull();
+
+            var result = await KelpieTools.WriteWebFileFromLocalAsync(
+                service, profiles, webProvider, "vps01", "default", localPath, "/downloads/fixture.html", hash,
+                $"web_file_write_from_local:default:/downloads/fixture.html:{Path.GetFullPath(localPath)}:{hash}:preserve:atomic",
+                contentType: "text/html", preservePermissions: true);
+
+            result.Written.Should().BeTrue();
+            result.PermissionsPreserved.Should().BeTrue();
+            runner.LastRequest!.Arguments["preservePermissions"].Should().Be("1");
+            runner.LastRequest.Arguments["contentSha256"].Should().Be(hash);
+        }
+        finally
+        {
+            File.Delete(localPath);
+        }
+    }
+
+    [Fact]
+    public async Task WriteWebFileFromLocalAsync_WhenHelperRejects_ShouldReturnTheHelperReason()
+    {
+        var profile = CreateProfile("vps01", KelpiePolicyMode.Expert);
+        var content = System.Text.Encoding.UTF8.GetBytes("local-upload-fixture");
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(content)).ToLowerInvariant();
+        var localPath = Path.Combine(Path.GetTempPath(), $"kelpie-{Guid.NewGuid():N}.html");
+        await File.WriteAllBytesAsync(localPath, content);
+        try
+        {
+            var runner = new FakeSshCommandRunner([
+                new FakeSshCommandOutput(
+                    StandardOutput: string.Empty,
+                    StandardError: "ERROR: root owner or group can only be preserved for an existing file\n",
+                    ExitCode: 1),
+            ]);
+
+            var result = await KelpieTools.WriteWebFileFromLocalAsync(
+                CreateProviderBackedService(runner),
+                new SshConnectionProfileCatalog([profile]),
+                new WebPublicFileProvider(),
+                "vps01", "default", localPath, "/downloads/fixture.html", hash,
+                $"web_file_write_from_local:default:/downloads/fixture.html:{Path.GetFullPath(localPath)}:{hash}:atomic",
+                contentType: "text/html");
+
+            result.Written.Should().BeFalse();
+            result.ReasonCode.Should().Be("RemoteWriteFailed");
+            result.Error.Should().Be(
+                "The remote atomic write failed: root owner or group can only be preserved for an existing file");
+            runner.LastRequest!.Arguments["preservePermissions"].Should().Be("0");
+        }
+        finally
+        {
+            File.Delete(localPath);
+        }
+    }
+
+    [Fact]
+    public async Task WriteWebFileFromLocalAsync_WithPreservePermissionsAndOwner_ShouldRejectBeforeSsh()
+    {
+        var profile = CreateProfile("vps01", KelpiePolicyMode.Expert);
+        var content = System.Text.Encoding.UTF8.GetBytes("local-upload-fixture");
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(content)).ToLowerInvariant();
+        var localPath = Path.Combine(Path.GetTempPath(), $"kelpie-{Guid.NewGuid():N}.html");
+        await File.WriteAllBytesAsync(localPath, content);
+        try
+        {
+            var runner = new FakeSshCommandRunner();
+            var result = await KelpieTools.WriteWebFileFromLocalAsync(
+                CreateProviderBackedService(runner),
+                new SshConnectionProfileCatalog([profile]),
+                new WebPublicFileProvider(),
+                "vps01", "default", localPath, "/downloads/fixture.html", hash,
+                $"web_file_write_from_local:default:/downloads/fixture.html:{Path.GetFullPath(localPath)}:{hash}:alma:alma:644:preserve:atomic",
+                contentType: "text/html", owner: "alma:alma", mode: "644", preservePermissions: true);
+
+            result.Error.Should().Be("preservePermissions cannot be combined with owner or mode.");
+            runner.LastRequest.Should().BeNull();
+        }
+        finally
+        {
+            File.Delete(localPath);
+        }
+    }
+
+    [Fact]
     public async Task WriteWebFileFromLocalAsync_ShouldRejectHashMismatchBeforeSsh()
     {
         var profile = CreateProfile("vps01", KelpiePolicyMode.Expert);

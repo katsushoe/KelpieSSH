@@ -171,6 +171,7 @@ public interface IWebPublicFileProvider
         string? contentType,
         string? owner = null,
         string? mode = null,
+        bool preservePermissions = false,
         CancellationToken cancellationToken = default);
 
     /// <summary>

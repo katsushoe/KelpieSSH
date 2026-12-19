@@ -1174,6 +1174,7 @@ public sealed partial class WebPublicFileProvider : IWebPublicFileProvider
         string? contentType,
         string? owner = null,
         string? mode = null,
+        bool preservePermissions = false,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(sshCommandService);
@@ -1205,6 +1206,11 @@ public sealed partial class WebPublicFileProvider : IWebPublicFileProvider
             return CreateWriteError(site, normalizedPath, permissionRequest.Error);
         }
 
+        if (preservePermissions && permissionRequest.HasPermissions)
+        {
+            return CreateWriteError(site, normalizedPath, "preservePermissions cannot be combined with owner or mode.");
+        }
+
         var result = await sshCommandService.ExecuteAsync(
             profile,
             WriteWithPermissionsCommandName,
@@ -1218,7 +1224,7 @@ public sealed partial class WebPublicFileProvider : IWebPublicFileProvider
                 ["modeBase64"] = EncodeOptionalArgument(permissionRequest.Mode),
                 ["expectedSha256"] = "-",
                 ["backup"] = "0",
-                ["preservePermissions"] = "0",
+                ["preservePermissions"] = preservePermissions ? "1" : "0",
                 ["contentSha256"] = contentSha256,
             },
             channel: KelpieExecutionChannel.Mcp,
@@ -2601,9 +2607,47 @@ public sealed partial class WebPublicFileProvider : IWebPublicFileProvider
         var permissionDenied = standardError.Contains("permission denied", StringComparison.OrdinalIgnoreCase)
             || standardError.Contains("password is required", StringComparison.OrdinalIgnoreCase)
             || standardError.Contains("not allowed", StringComparison.OrdinalIgnoreCase);
-        return permissionDenied
-            ? CreateWriteError(site, path, "The remote file system denied the write.", "RemoteFileSystemPermissionDenied")
-            : CreateWriteError(site, path, "The remote atomic write failed.", "RemoteWriteFailed");
+        if (permissionDenied)
+        {
+            return CreateWriteError(site, path, "The remote file system denied the write.", "RemoteFileSystemPermissionDenied");
+        }
+
+        var helperError = ExtractHelperError(standardError);
+        return CreateWriteError(
+            site,
+            path,
+            helperError is null ? "The remote atomic write failed." : $"The remote atomic write failed: {helperError}",
+            "RemoteWriteFailed");
+    }
+
+    /// <summary>
+    /// Returns the first bounded "ERROR:" line the privileged helper wrote, without the prefix.
+    /// </summary>
+    internal static string? ExtractHelperError(string? standardError)
+    {
+        if (string.IsNullOrWhiteSpace(standardError))
+        {
+            return null;
+        }
+
+        foreach (var rawLine in standardError.Split('\n'))
+        {
+            var line = rawLine.Trim();
+            if (!line.StartsWith("ERROR:", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var message = new string(line["ERROR:".Length..].Trim().Where(character => !char.IsControl(character)).ToArray());
+            if (message.Length == 0)
+            {
+                return null;
+            }
+
+            return message.Length <= 200 ? message : message[..200];
+        }
+
+        return null;
     }
 
     private static WebPublicFileWriteCheckResult CreateSecretWriteCheckResult(
