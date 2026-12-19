@@ -310,6 +310,20 @@ Deployment snapshots contain paths, hashes and transaction metadata, but no file
 
 The optional profile root `HostReboot` object contains `Paths={}` (explicit remote paths required when enabled), `Enabled=false`, `ExpectedKernel=""`, `Services=[]`, `HttpUrls=[]`, `TimeoutSeconds=120` and `PollSeconds=3`. Enabling requires Maintenance/Expert, a non-root user, a pinned host key, exact sudo permission and trust privilege-expansion approval. See [Normal Host Reboot](HOST_REBOOT.md) for input validation, defaults, output/state/error contracts and administrator ownership. The policy is inherited by selected users but cannot enable reboot for Safe/ReadOnly users.
 
+## Terminal and Maintenance
+
+Two optional profile root objects control privileged work. Both belong to the trusted authorization snapshot.
+
+| Key | Default | Behavior |
+| :--- | :--- | :--- |
+| `Terminal.Enabled` | `true` | `false` makes `ssh_terminal_open` refuse the profile. Enabling it again is a privilege expansion. |
+| `Maintenance.Scripts` | `{}` | Uploaded scripts that may run as root: `Directory`, `FilePattern`, `Actions`, `TimeoutSeconds=600` (1 to 3600). |
+| `Maintenance.Databases` | `{}` | SQLite databases that may be counted and integrity-checked read-only: `Engine="sqlite"`, `Path`, `RunAs` (not root), `Tables=[]`. |
+| `Maintenance.ConfigChecks` | none | php-fpm configuration tests run as root: `Engine="php-fpm"`, `Executable` (one segment may be `{version}`), `ConfigFile`, `IniFile`. |
+| `Maintenance.LocalPackages.StagingRoots` | `[]` | Directories local RPM files may be inspected and installed from. |
+
+Invalid names, paths or patterns reject the profile. Adding or changing `Maintenance` is a privilege expansion that needs administrator confirmation on `profile_reload`. See [PROFILE_GUIDE.md](PROFILE_GUIDE.md#maintenance) for every field and an example.
+
 ### Nginx transaction helper policy
 
 Nginx configuration mutations require helper 0.2.4.0 or later and protocol 1 on Linux x64. Configure the independent root-owned `/etc/kelpie/nginx-config-helper-policy.json` and a private root-owned transaction directory. The SSH profile cannot extend this policy. The sample `config_samples/nginx-config-helper-policy.json` denies all callers and targets until configured. See [Nginx transaction helper](docs/NGINX_HELPER.md) for every key, ownership, permissions, limits, recovery states and fixed sudo rules. The existing web permission policy remains a separate contract.

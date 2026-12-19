@@ -1753,7 +1753,9 @@ public sealed class AllowedCommandProviderTests
         commandText.Should().NotContain("python3");
         var script = DecodeEmbeddedShellScript(commandText);
         script.Should().Contain("backupCreated=%s");
-        script.Should().Contain("tar -C \"$root\" -czf \"$backup_path\" -T \"$list_path\"");
+        script.Should().Contain("tar -C \"$base\" -czf \"$backup_path\" -T \"$list_path\"");
+        script.Should().Contain("printf './%s\\n' \"$rel\"");
+        script.Should().Contain("chmod 0640 \"$backup_path\"");
         command.RiskLevel.Should().Be(SshCommandRiskLevel.ConfirmRequired);
     }
 
@@ -1840,6 +1842,20 @@ public sealed class AllowedCommandProviderTests
         script.Should().Contain("for key in timestamp eventType toolName commandName exitCode result riskLevel");
         commandText.Should().NotContain("password");
         commandText.Should().NotContain("PrivateKey");
+    }
+
+    [Fact]
+    public void CommonDiagnosticCommandProvider_ShouldExportOnlyRootWrittenJournalRecords()
+    {
+        var command = new CommonDiagnosticCommandProvider().GetCommands(CreateProfile("rhel", "dnf"))
+            .Single(command => command.Name == "audit_journal_export");
+
+        var commandText = command.BuildCommandText(new Dictionary<string, string> { ["limit"] = "50" });
+
+        commandText.Should().StartWith("sudo -n sh -c");
+        commandText.Should().Contain("sh -s -- '50'");
+        command.RiskLevel.Should().Be(SshCommandRiskLevel.ReadOnly);
+        DecodeEmbeddedShellScript(commandText).Should().Contain("_UID=0 -t kelpie-audit -t kelpie-helper-update");
     }
 
     [Fact]

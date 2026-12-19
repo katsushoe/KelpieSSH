@@ -61,6 +61,13 @@ public sealed class SshTerminalSessionManager : IAsyncDisposable
         CancellationToken cancellationToken = default)
     {
         var profile = ResolveProfile(profileName);
+        if (!profile.TerminalEnabled)
+        {
+            KpLog.Warn($"MCP terminal session refused: terminal is disabled for the profile. profile={profile.Name}");
+            throw new InvalidOperationException(
+                $"Interactive terminal is disabled for SSH profile: {profile.Name}. Use the dedicated operations instead.");
+        }
+
         var safeColumns = Math.Clamp(columns, 20, 300);
         var safeRows = Math.Clamp(rows, 5, 100);
         var safePixelWidth = Math.Max(1, pixelWidth);
@@ -113,8 +120,21 @@ public sealed class SshTerminalSessionManager : IAsyncDisposable
             return await SnapshotAsync(handle, cancellationToken);
         }
 
+        var screenBeforeInput = string.Join("\n", session.Screen.Capture().Lines);
+        var auditText = TerminalInputGuard.ToAuditText(input, screenBeforeInput);
+        var deniedOperation = TerminalInputGuard.FindDeniedOperation(input);
+        if (deniedOperation is not null)
+        {
+            KpLog.Warn($"MCP terminal input refused. profile={session.ProfileName}, handle={handle}, reason={deniedOperation}, input={auditText}");
+            throw new InvalidOperationException(
+                $"Terminal input was refused ({deniedOperation}). Use the dedicated KelpieSSH operation for this change; "
+                + "it applies the allowlist, checks and confirmation. Input was not sent.");
+        }
+
+        KpLog.Info($"MCP terminal input sent. profile={session.ProfileName}, handle={handle}, input={auditText}");
         await session.Shell.WriteAsync(input, cancellationToken);
         var output = await ReadAndApplyOutputUntilIdleAsync(session, cancellationToken);
+        KpLog.Info($"MCP terminal input result. profile={session.ProfileName}, handle={handle}, outputLength={output.Length}, connected={session.Shell.IsConnected}");
         return session.CreateSnapshot(output);
     }
 

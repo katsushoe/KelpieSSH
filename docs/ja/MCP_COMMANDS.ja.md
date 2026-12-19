@@ -55,6 +55,7 @@ HTTP request body は REST 形式ではなく JSON-RPC です。たとえば診�
 | 段階Server Deploy | `provider_version`, `provider_capabilities`, `target_status`, `deploy_prepare`, `deploy_upload`, `deploy_activate`, `deploy_verify`, `deploy_rollback`, `deploy_cleanup` | 資格情報を公開せず、設定済みtargetへ冪等かつhash拘束されたdeployを実行する。 |
 | SSH 診断 | `ssh_get_system_info`, `ssh_get_os_release`, `ssh_get_uptime`, `ssh_get_disk_usage`, `ssh_get_memory_usage`, `ssh_get_process_summary`, `ssh_get_inode_usage`, `ssh_get_mounts`, `ssh_get_network_addresses`, `ssh_get_routes`, `ssh_get_dns_config`, `ssh_cron_list`, `ssh_cron_validate`, `ssh_cron_check_write`, `ssh_cron_write`, `ssh_cron_rollback`, `ssh_cert_inspect`, `ssh_cert_expiry_check`, `ssh_user_list`, `ssh_user_info`, `ssh_group_list`, `ssh_group_info`, `ssh_sudoers_check`, `ssh_user_usage_check`, `ssh_user_check_group_change`, `ssh_user_apply_group_change`, `ssh_user_rollback_group_change`, `ssh_user_check_permission_change`, `ssh_user_apply_permission_change`, `ssh_user_rollback_permission_change`, `ssh_user_file_ownership_check`, `ssh_user_service_usage_check`, `ssh_service_residual_config_check`, `ssh_support_report_collect`, `ssh_firewall_status`, `ssh_firewall_check_rule`, `ssh_firewall_apply_rule`, `ssh_backup_plan_check`, `ssh_backup_run`, `ssh_backup_verify`, `ssh_audit_verify`, `ssh_audit_export`, `ssh_check_http_local`, `ssh_check_tcp_connect_local`, `ssh_get_listening_ports`, `ssh_get_failed_services`, `ssh_get_journal_recent`, `ssh_tail_log`, `ssh_run_allowed_command`, `ssh_run_remote_operation` | 許可済み SSH 診断コマンドの実行。 |
 | 環境変数 | `get_environment_keys`, `peek_environment_value`, `set_environment_value`, `list_persistent_environment_keys`, `persist_environment_value`, `remove_persistent_environment_value` | profile policy に従って remote 環境変数の key 表示、値参照、一時設定、永続化を行う。 |
+| プロファイルで宣言した保守操作 | `ssh_maintenance_script_check`, `ssh_maintenance_script_run`, `ssh_database_readonly_count`, `ssh_database_readonly_integrity_check`, `ssh_php_fpm_config_test`, `ssh_rpm_local_inspect`, `ssh_rpm_local_install` | プロファイルの `Maintenance` に宣言した対象に限り、アップロードしたスクリプトのroot実行、DBの読み取り専用の件数確認、ローカルRPMの導入を行います。 |
 | SSH ターミナル / session cleanup | `ssh_terminal_open`, `ssh_terminal_send`, `ssh_terminal_snapshot`, `ssh_terminal_close`, `ssh_connection_close`, `ssh_logout` | PTY 付き対話ターミナルの操作と MCP password session の破棄。 |
 | パッケージ操作 | `ssh_pkg_check_updates`, `ssh_pkg_info`, `ssh_pkg_search`, `ssh_pkg_list_installed`, `ssh_pkg_simulate_install`, `ssh_pkg_install`, `ssh_pkg_install_confirmed`, `ssh_pkg_simulate_remove`, `ssh_pkg_remove`, `ssh_certbot_check_install`, `ssh_certbot_install` | package の確認、検索、dry-run、確認付き変更、Certbot 専用 install。 |
 | サービス操作 | `ssh_service_status`, `ssh_service_is_active`, `ssh_service_is_enabled`, `ssh_list_services`, `ssh_service_enable_now`, `ssh_service_reload`, `ssh_service_restart`, `ssh_service_stop`, `ssh_service_disable` | systemd service の状態確認と確認付き変更。 |
@@ -2303,7 +2304,10 @@ provider-approved root を bounded scan し、確認文字列一致時のみ `/v
 安全上の注意:
 
 - `sudo -n` で実行し、archive path は `/var/backups/kelpie/run` に固定します。
-- symlink は追跡しません。
+- symlink は追跡せず、リンクのまま保存して `symlinksAdded` に数えます。
+- `scanRoot` には `/etc/php-fpm.conf` のような単独ファイルも指定できます。`scanRoot` 自体が symlink の場合は拒否し、リンク先を返します。
+- `limit` に達して残りを保存しなかった場合は `limitReached=true` を返します。
+- archive を読めるのは root と、実行したアカウントのグループだけです（`0640`）。
 - file 本文、file 名一覧、archive entry 名は返しません。
 - `ssh_run_allowed_command` 経由では実行できません。
 
@@ -2355,6 +2359,7 @@ Kelpie audit log の hash chain を、log 本文なしで検証します。
 
 安全上の注意:
 
+- KelpieSSH自身はhash chain付きのlog fileを書きません。別のツールが作成していなければ `exists=false` が正常です。KelpieSSHの記録は `ssh_audit_export` で読みます。
 - 読み取り専用です。
 - log 本文、実ホスト名、IP、ユーザー名、秘密情報は返しません。
 - `ssh_run_allowed_command` 経由では実行できません。
@@ -2363,12 +2368,17 @@ Kelpie audit log の hash chain を、log 本文なしで検証します。
 
 目的:
 
-Kelpie audit log から support 向けの sanitized summary を出力します。
+対象サーバーの Kelpie 監査記録を出力します。
+
+監査記録の所在:
+
+- PC側: すべてのツール呼び出し、SSHコマンドの開始と終了（終了コード、所要時間）、秘密値を伏せたターミナル入力は、MCPを動かすPCの `<導入先>/logs/kelpiemcp.log` に残ります。
+- サーバー側: 特権の保守操作、ローカルRPMの導入、helperの更新は、開始と終了を system journal（`kelpie-audit`、`kelpie-helper-update`）に記録します。その他の特権コマンドは、journalに `sudo` の記録としてだけ残ります。
 
 入力引数:
 
 - `profileName`: SSH プロファイル名。
-- `logPath`: `/var/log/kelpie` 配下の `.log` file。省略時は `/var/log/kelpie/audit.log`。
+- `logPath`: `journal`（既定）はsystem journalの新しい記録、`/var/log/kelpie` 配下の `.log` file はそのfileの sanitized summary。KelpieSSH自身はこのfileを書きません。
 - `limit`: 最大 export record 数。省略時は `100`、最大 `200`。
 
 確認文字列:
@@ -2378,13 +2388,15 @@ Kelpie audit log から support 向けの sanitized summary を出力します�
 戻り値:
 
 - `SshToolResult`
-- stdout に `exportVersion`, `exists`, `record`, `records` を含みます。
+- `journal` の場合、stdout に `journalAvailable`, `journalPersistent`, `readable`, `record`, `records` を含みます。`journalPersistent=false` は、再起動で記録が消えることを示します。
+- file の場合、stdout に `exportVersion`, `exists`, `record`, `records` を含みます。
 
 安全上の注意:
 
 - 読み取り専用です。
-- allowlist された `timestamp`, `eventType`, `toolName`, `commandName`, `exitCode`, `result`, `riskLevel` だけを出力します。
-- raw log body、秘密情報、host 名、IP、SSH user 名は出力対象にしません。
+- `journal` にはsudo権限と、`Maintenance` または `Expert` modeのプロファイルが必要です。同じタグは誰でも書けるため、rootが書いた記録だけを返します。記録には操作、対象、SHA-256、終了コード、SSHユーザー名が含まれ、host名は含みません。
+- file の場合、allowlist された `timestamp`, `eventType`, `toolName`, `commandName`, `exitCode`, `result`, `riskLevel` だけを出力します。
+- file の場合、raw log body、秘密情報、host 名、IP、SSH user 名は出力対象にしません。
 - `ssh_run_allowed_command` 経由では実行できません。
 
 ### `ssh_check_http_local`
@@ -2843,6 +2855,7 @@ systemd service unit 一覧を取得します。
 安全上の注意:
 
 - 対話ターミナルは raw input を送れるため、利用者操作として扱います。
+- `"Terminal": { "Enabled": false }` のプロファイルは拒否します。sudo権限を持つアカウントのプロファイルに使います。
 
 ### `ssh_terminal_send`
 
@@ -2890,6 +2903,8 @@ systemd service unit 一覧を取得します。
 安全上の注意:
 
 - `input` は対話シェルへ直接送信されます。危険操作の扱いは対話セッションの安全設計に従います。
+- 送信前に入力を検査し、rootシェル、パッケージの導入・更新・削除、カーネル・ブート設定の変更、再起動・停止、サービスの停止・再起動は `Terminal input was refused` で拒否します。代わりに専用操作を使ってください。誤操作防止の補助で、セキュリティ境界ではありません。
+- 入力はすべて、秘密値の代入を伏せたうえで `kelpiemcp.log` に記録します。パスワード・確認コードの入力欄で打った入力は、長さとハッシュの先頭だけを記録します。
 
 ### `ssh_terminal_snapshot`
 
@@ -3076,6 +3091,147 @@ Profile の `PasswordSecretName` に対応する in-memory password session を�
 - SSH 接続先には接続しません。
 - SSH 接続先の file、process、settings は変更しません。
 - 既存の terminal connection は自動では閉じません。接続も閉じたい場合は `ssh_connection_close` を併用してください。
+
+### プロファイルで宣言した保守操作（共通）
+
+次の5つのツールは、対象をプロファイルの `Maintenance`（`PROFILE_GUIDE.ja.md` 参照）で固定した特権操作です。呼び出し側は宣言済みの名前と値から選ぶだけです。sudo権限を持ち、ターミナルを無効にしたプロファイル（ADR-0018）で使い、これまでターミナルで `sudo` を付けて打っていた作業を、事前検査・確認トークン・監査記録付きで行います。
+
+- 特権で実行する操作は、入力ファイルを `/var/lib/kelpie` 配下のroot専用ディレクトリへコピーし、そのコピーのSHA-256を照合して、コピーだけを使います。検査後にファイルを差し替えても、差し替えたものは実行・導入されません。
+- 開始と終了をsystem journalへタグ `kelpie-audit`（`journalctl -t kelpie-audit`）で、MCPホストの `kelpiemcp.log` にも記録します。
+- `ssh_run_allowed_command` からは実行できません。
+
+### `ssh_maintenance_script_check`
+
+目的:
+
+`Maintenance.Scripts` に宣言したアップロード済みスクリプトを、実行せずに検査します（場所、所有者、モード、サイズ、インタープリター行、SHA-256）。`ssh_maintenance_script_run` 用の確認トークンを返します。
+
+入力引数:
+
+- `profileName`: SSH プロファイル名。
+- `script`: `Maintenance.Scripts` に宣言したスクリプト名。
+- `file`: 宣言したディレクトリ内のファイル名。宣言した `FilePattern` に一致すること。
+- `action`: スクリプトへ渡す第1引数。宣言した `Actions` のいずれか。
+- `sha256`: アップロードしたファイルの期待SHA-256（小文字16進）。
+
+戻り値:
+
+- `SshToolResult`。stdout に `exists`, `owner`, `mode`, `size`, `interpreter`, `sha256`, `sha256Matches` と、一致時は `confirmation=maintenance_script_run:<script>:<file>:<action>:<sha256>` を含みます。
+- ファイルがない・シンボリックリンクの場合は終了コード `2`、SHA-256不一致は `3`。
+
+### `ssh_maintenance_script_run`
+
+目的:
+
+宣言したスクリプトを、宣言したactionを1つ付けて、確認のうえrootで実行します。
+
+入力引数:
+
+- `ssh_maintenance_script_check` と同じ引数に加え、`confirmation`: 検査が返したトークンそのもの。
+
+処理:
+
+ファイルを `/var/lib/kelpie/maintenance/run.*` へコピーしてSHA-256を再照合し、宣言したディレクトリを作業ディレクトリとして `<コピー> <action>` を宣言した `TimeoutSeconds` で実行します（時間切れは終了コード `124`、30秒後に強制終了した場合は `137`）。umaskは `022` で、標準入力は渡しません。コピーは実行後に削除します。
+
+戻り値:
+
+- `SshToolResult`。stdout に `sha256Matches`, `executed`, `exitCode`, `timedOut`, `elapsedSeconds`, `outputBytes` と、スクリプト出力の末尾60000バイトを含みます。ツールの終了コードはスクリプトの終了コードです。
+
+安全上の注意:
+
+- スクリプトはrootで動きます。アップロード前に内容を確認し、SHA-256は自分のビルドで得た値を使ってください。
+- 実行するのはコピーなので、スクリプト自身の場所（`$0`）を基準に他のファイルを探す作りにはしないでください。
+
+### `ssh_database_readonly_count`
+
+目的:
+
+`Maintenance.Databases` に宣言したDBの1テーブルの件数を、宣言したサービスユーザーで（`sudo -n -u <RunAs>`）`sqlite3 -readonly` で開いて数えます。
+
+入力引数:
+
+- `profileName`: SSH プロファイル名。
+- `database`: `Maintenance.Databases` に宣言したDB名。
+- `table`: テーブル名。`Tables` を宣言した場合はその中から、未宣言なら識別子（`^[A-Za-z_][A-Za-z0-9_]{0,63}$`）。
+
+戻り値:
+
+- `SshToolResult`。stdout に `database`, `table`, `count`、または `exists=false`, `sqlite3Available=false`, `error` を含みます。
+
+### `ssh_database_readonly_integrity_check`
+
+目的:
+
+`Maintenance.Databases` に宣言したDBで、宣言したサービスユーザーとして `sqlite3 -readonly` で開き、`PRAGMA integrity_check` を実行します。大きなDBでは数分かかることがあります（上限570秒）。
+
+入力引数:
+
+- `profileName`: SSH プロファイル名。
+- `database`: `Maintenance.Databases` に宣言したDB名。
+
+戻り値:
+
+- `SshToolResult`。stdout に `database` と `integrity=ok`、問題があれば `integrity=failed` と最大20件の内容（終了コード3）、または `exists=false`, `sqlite3Available=false`, `error` を含みます。
+
+### `ssh_php_fpm_config_test`
+
+目的:
+
+`Maintenance.ConfigChecks` に宣言したバイナリ・設定ファイル・php.iniで `php-fpm -t` をrootとして実行し、導入済みの版をサービス再起動の前に検査します。サービスの再起動・再読み込みは行いません。通常の `php-fpm -t` と同じく、ログファイルがなければ作成することがあります。
+
+入力引数:
+
+- `profileName`: SSH プロファイル名。
+- `check`: `Maintenance.ConfigChecks` に宣言した検査名。
+- `version`: 宣言した `Executable` の `{version}` に入れる版（例: `8.5.14`）。`{version}` のないパスでは省略します。
+
+戻り値:
+
+- `SshToolResult`。stdout に `version`, `testExitCode`, `configValid` と出力の末尾8000バイトを含みます。終了コード4は、バイナリ・設定ファイル・その親ディレクトリのいずれかをroot以外が変更できる状態を表し、この場合は何も実行しません。
+
+### `ssh_rpm_local_inspect`
+
+目的:
+
+`Maintenance.LocalPackages.StagingRoots` 配下のローカルRPMを、何も変更せずに検査し、`ssh_rpm_local_install` 用の確認トークンを返します。dnf・yum・zypperのプロファイルで使えます。
+
+入力引数:
+
+- `profileName`: SSH プロファイル名。
+- `rpmPath`: 宣言した置き場配下の `.rpm` ファイルの絶対パス。
+- `sha256`: RPMファイルの期待SHA-256（小文字16進）。
+
+戻り値:
+
+- `SshToolResult`。stdout に `sha256Matches`, `name`, `package`, `installed`, `direction`（`install`, `upgrade`, `downgrade`）, `fileCount`、ファイル先頭40件、設定ファイル、依存の先頭60件、スクリプトレットの先頭8000バイト、`installedVerifyExitCode`（導入済みパッケージの `rpm -V`）、`testExitCode` と `testOutput`（`rpm -U --test`、downgradeでは `--oldpackage` 付き）、`confirmation=rpm_local_install:<sha256>:<direction>` を含みます。
+- 同じ版が導入済み、同じパッケージが複数版導入済み、テスト導入が失敗、のいずれかでは拒否します。
+
+### `ssh_rpm_local_install`
+
+目的:
+
+確認のうえローカルRPMを導入します。
+
+入力引数:
+
+- `profileName`, `rpmPath`, `sha256`: `ssh_rpm_local_inspect` と同じ。
+- `direction`: 検査が返した `direction`。
+- `confirmation`: `rpm_local_install:<sha256>:<direction>`。
+
+処理:
+
+1. RPMをroot専用ディレクトリへコピーし、SHA-256と方向を再確認します。
+2. `/var/backups/kelpie/rpm/<name>/<UTC時刻>/`（モード `0700`）へ、新しいRPM、導入済みパッケージの版・情報・スクリプトレット、導入済みパッケージが持つ全ファイルのtar（シンボリックリンクはリンクのまま、権限・ACL・拡張属性・SELinuxラベルは対応環境で保持）を保存します。バックアップに失敗した場合は導入しません。
+3. `rpm -U`（downgradeでは `--oldpackage`）と `rpm -V` を実行します。
+
+戻り値:
+
+- `SshToolResult`。stdout に `backupCreated`, `backupDir`, `backupFiles`, `installExitCode`、rpmの出力、`installedAfter`, `verifyExitCode`、`rpm -V` の先頭40行を含みます。
+
+安全上の注意:
+
+- サービスは再起動しません。導入後に `ssh_service_restart` で再起動してください。
+- 切り戻しは、以前のRPMを検査して導入（方向 `downgrade`）します。バックアップのファイルアーカイブは手作業での復旧用です。
 
 ### `ssh_pkg_check_updates`
 

@@ -40,7 +40,7 @@ public sealed record SshRemoteOperation(
         ArgumentNullException.ThrowIfNull(profile);
 
         return new SshRemoteOperation(
-            new SshRemoteEndpoint(profile.Host, profile.Port),
+            new SshRemoteEndpoint(profile.Host, profile.Port, profile.HostKeyFingerprintSha256),
             new SshRemoteCredential(
                 profile.UserName,
                 profile.AuthenticationMethod,
@@ -65,7 +65,8 @@ public sealed record SshRemoteOperation(
                 profile.OsFamily,
                 profile.PackageManager,
                 profile.WebPublicSites,
-                profile.Services));
+                profile.Services,
+                profile.Maintenance));
     }
 
     /// <summary>
@@ -81,6 +82,7 @@ public sealed record SshRemoteOperation(
             Name = string.IsNullOrWhiteSpace(Options?.CorrelationId) ? "remote-operation" : Options.CorrelationId,
             Host = Endpoint.Host,
             Port = Endpoint.Port,
+            HostKeyFingerprintSha256 = Endpoint.HostKeyFingerprintSha256,
             UserName = Credential.UserName,
             AuthenticationMethod = NormalizeCredentialKind(Credential.Kind),
             PrivateKeyPath = Credential.PrivateKeyPath ?? GetPrivateKeySecretFallback(),
@@ -100,6 +102,7 @@ public sealed record SshRemoteOperation(
                 ParseSpecialPathAction(rule.Action))).ToArray(),
             WebPublicSites = Target?.WebPublicSites ?? [],
             Services = Target?.Services ?? new SshConnectionServices(),
+            Maintenance = Target?.Maintenance ?? new SshConnectionMaintenanceOptions(),
         };
     }
 
@@ -227,9 +230,11 @@ public sealed record SshRemoteOperation(
 /// </summary>
 /// <param name="Host">The SSH host name or address.</param>
 /// <param name="Port">The SSH port.</param>
+/// <param name="HostKeyFingerprintSha256">The pinned host key fingerprint; a caller can only narrow trust with it.</param>
 public sealed record SshRemoteEndpoint(
     [property: JsonPropertyName("host")] string Host,
-    [property: JsonPropertyName("port")] int Port = 22);
+    [property: JsonPropertyName("port")] int Port = 22,
+    [property: JsonPropertyName("host_key_fingerprint_sha256")] string? HostKeyFingerprintSha256 = null);
 
 /// <summary>
 /// Represents an SSH credential reference for one operation.
@@ -378,6 +383,7 @@ public sealed record SshRemoteOperationOptions(
 /// <param name="PackageManager">The target package manager.</param>
 /// <param name="WebPublicSites">The provider-approved web public sites.</param>
 /// <param name="Services">The service-specific settings.</param>
+/// <param name="Maintenance">The maintenance targets declared in the saved profile; never read from JSON.</param>
 public sealed class SshRemoteTarget
 {
     /// <summary>
@@ -387,12 +393,14 @@ public sealed class SshRemoteTarget
         string? osFamily = null,
         string? packageManager = null,
         IReadOnlyCollection<WebPublicSite>? webPublicSites = null,
-        SshConnectionServices? services = null)
+        SshConnectionServices? services = null,
+        SshConnectionMaintenanceOptions? maintenance = null)
     {
         OsFamily = osFamily;
         PackageManager = packageManager;
         WebPublicSites = webPublicSites ?? [];
         Services = services;
+        Maintenance = maintenance;
     }
 
     /// <summary>
@@ -418,4 +426,11 @@ public sealed class SshRemoteTarget
     /// </summary>
     [JsonPropertyName("services")]
     public SshConnectionServices? Services { get; init; }
+
+    /// <summary>
+    /// Gets the maintenance targets declared in the saved profile.
+    /// Never read from caller-supplied JSON: only a saved profile may declare privileged maintenance operations.
+    /// </summary>
+    [JsonIgnore]
+    public SshConnectionMaintenanceOptions? Maintenance { get; init; }
 }

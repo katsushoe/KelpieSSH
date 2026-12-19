@@ -18,6 +18,13 @@ public sealed record SshProfileAuthorizationSnapshot(
 {
     /// <summary>Approved enabled reboot policy; null preserves legacy disabled baselines.</summary>
     public string? HostRebootPolicy { get; init; }
+
+    /// <summary>Whether interactive terminals are disabled; false preserves legacy baselines.</summary>
+    public bool TerminalDisabled { get; init; }
+
+    /// <summary>Approved maintenance targets; null when none are declared.</summary>
+    public string? MaintenancePolicy { get; init; }
+
     /// <summary>
     /// Creates a normalized snapshot without secret values.
     /// </summary>
@@ -48,6 +55,8 @@ public sealed record SshProfileAuthorizationSnapshot(
                 .ToArray())
         {
             HostRebootPolicy = profile.HostReboot.Enabled ? System.Text.Json.JsonSerializer.Serialize(profile.HostReboot) : null,
+            TerminalDisabled = !profile.TerminalEnabled,
+            MaintenancePolicy = profile.Maintenance.IsEmpty ? null : System.Text.Json.JsonSerializer.Serialize(profile.Maintenance),
         };
     }
 
@@ -141,6 +150,17 @@ public static class SshProfileAuthorizationEvaluator
         {
             if (proposed.HostRebootPolicy is not null) expansions.Add("HostReboot");
             else reductions.Add("HostReboot");
+        }
+        if (baseline.TerminalDisabled != proposed.TerminalDisabled)
+        {
+            if (proposed.TerminalDisabled) reductions.Add("Terminal");
+            else expansions.Add("Terminal");
+        }
+        if (baseline.MaintenancePolicy != proposed.MaintenancePolicy)
+        {
+            // Any change to declared scripts, databases or package roots may widen root access, so only removal is a reduction.
+            if (proposed.MaintenancePolicy is not null) expansions.Add("Maintenance");
+            else reductions.Add("Maintenance");
         }
         ComparePermissionSet("Capabilities", baseline.Capabilities, proposed.Capabilities, expansions, reductions);
         ComparePermissionSet("Roles", baseline.Roles, proposed.Roles, expansions, reductions);

@@ -13,6 +13,58 @@ namespace KelpieSSH.Application.Tests.McpServer;
 public sealed class SshTerminalSessionManagerTests
 {
     [Fact]
+    public async Task SendAsync_WhenInputIsADangerousOperation_ShouldRefuseWithoutSending()
+    {
+        var profile = new SshConnectionProfile
+        {
+            Name = "vps01",
+            Host = "example.invalid",
+            UserName = "alma",
+            PrivateKeyPath = "test-key",
+            OsFamily = "rhel",
+            PackageManager = "dnf",
+        };
+        var factory = new FakeInteractiveShellSessionFactory();
+        await using var manager = new SshTerminalSessionManager(
+            new SshConnectionProfileCatalog([profile]),
+            factory);
+        var opened = await manager.OpenAsync("vps01");
+
+        var send = () => manager.SendAsync(opened.Handle, "sudo rpm -Uvh /tmp/runtime.rpm\r");
+
+        await send.Should().ThrowAsync<InvalidOperationException>().WithMessage("*was refused*not sent*");
+        factory.CreatedSessions.Single().Inputs.Should().BeEmpty();
+
+        await manager.SendAsync(opened.Handle, "rpm -qa\r");
+        factory.CreatedSessions.Single().Inputs.Should().Equal("rpm -qa\r");
+    }
+
+    [Fact]
+    public async Task OpenAsync_WhenTerminalIsDisabledForTheProfile_ShouldRefuseWithoutConnecting()
+    {
+        var profile = new SshConnectionProfile
+        {
+            Name = "vps01-ops",
+            Host = "example.invalid",
+            UserName = "kelpieops",
+            PrivateKeyPath = "test-key",
+            OsFamily = "rhel",
+            PackageManager = "dnf",
+            TerminalEnabled = false,
+        };
+        var factory = new FakeInteractiveShellSessionFactory();
+        await using var manager = new SshTerminalSessionManager(
+            new SshConnectionProfileCatalog([profile]),
+            factory);
+
+        var open = () => manager.OpenAsync("vps01-ops");
+
+        await open.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*terminal is disabled*vps01-ops*");
+        factory.CreatedSessions.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task CloseAsync_AfterLastSession_ShouldAllowRepeatedOpenAndClose()
     {
         var profile = new SshConnectionProfile
@@ -111,8 +163,11 @@ public sealed class SshTerminalSessionManagerTests
             return Task.FromResult(string.Empty);
         }
 
+        public List<string> Inputs { get; } = [];
+
         public Task WriteAsync(string input, CancellationToken cancellationToken = default)
         {
+            Inputs.Add(input);
             return Task.CompletedTask;
         }
 

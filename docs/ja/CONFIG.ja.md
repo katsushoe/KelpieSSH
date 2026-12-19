@@ -305,6 +305,20 @@ Deployment記録にはパス、ハッシュ、トランザクション情報を�
 
 プロファイルの任意ルート`HostReboot`は`Paths={}`（有効時はリモートパスの明示指定が必須）、`Enabled=false`、`ExpectedKernel=""`、`Services=[]`、`HttpUrls=[]`、`TimeoutSeconds=120`、`PollSeconds=3`を初期値とします。有効化にはMaintenance/Expert、root以外のユーザー、固定ホスト鍵、引数まで限定したsudo権限、信頼登録の権限拡張承認が必要です。入力検証、初期値、出力・状態・エラー、管理者の手順は[ホストの通常再起動](HOST_REBOOT.ja.md)を参照してください。選択ユーザーにも設定を引き継ぎますが、Safe/ReadOnlyユーザーでは利用できません。
 
+## ターミナルと保守操作の設定
+
+特権の作業を制御する、プロファイルの任意ルート項目です。どちらも信頼済みの権限スナップショットに含まれます。
+
+| キー | 既定値 | 動作 |
+| :--- | :--- | :--- |
+| `Terminal.Enabled` | `true` | `false`で`ssh_terminal_open`を拒否します。有効へ戻す変更は権限拡大です。 |
+| `Maintenance.Scripts` | `{}` | rootで実行できるアップロード済みスクリプト。`Directory`、`FilePattern`、`Actions`、`TimeoutSeconds=600`（1〜3600）。 |
+| `Maintenance.Databases` | `{}` | 読み取り専用で件数確認と整合性検査ができるSQLite DB。`Engine="sqlite"`、`Path`、`RunAs`（root不可）、`Tables=[]`。 |
+| `Maintenance.ConfigChecks` | なし | rootで実行するphp-fpm設定検査。`Engine="php-fpm"`、`Executable`（1階層だけ`{version}`可）、`ConfigFile`、`IniFile`。 |
+| `Maintenance.LocalPackages.StagingRoots` | `[]` | ローカルRPMを検査・導入できるディレクトリ。 |
+
+名前、パス、形式が不正なプロファイルは読み込みを拒否します。`Maintenance`の追加と変更は権限拡大で、`profile_reload`時に管理者の確認が必要です。全項目と例は[PROFILE_GUIDE.ja.md](PROFILE_GUIDE.ja.md#maintenance)を参照してください。
+
 ### nginx専用トランザクションhelperのポリシー
 
 nginx設定変更には、Linux x64上のhelper 0.2.4.0以降とプロトコル1が必要です。独立したroot所有の`/etc/kelpie/nginx-config-helper-policy.json`と、root専用のトランザクション保存先を設定します。SSHプロファイルからこの許可範囲は拡張できません。`config_samples/nginx-config-helper-policy.json`は初期状態で呼出元と対象をすべて拒否します。各設定キー、所有者、権限、上限、復旧状態、固定sudo規則は[nginx専用トランザクションhelper](NGINX_HELPER.ja.md)を参照してください。既存のウェブ権限ポリシーとは別の契約です。

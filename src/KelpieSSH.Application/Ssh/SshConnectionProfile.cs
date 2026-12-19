@@ -113,6 +113,18 @@ public sealed class SshConnectionProfile
     public SshConnectionServices Services { get; init; } = new();
 
     /// <summary>
+    /// Gets a value indicating whether interactive terminal sessions may be opened with this profile.
+    /// A profile used for privileged dedicated operations sets this to false so raw terminal input
+    /// cannot reach its sudo rights.
+    /// </summary>
+    public bool TerminalEnabled { get; init; } = true;
+
+    /// <summary>
+    /// Gets the profile-declared privileged maintenance targets.
+    /// </summary>
+    public SshConnectionMaintenanceOptions Maintenance { get; init; } = new();
+
+    /// <summary>
     /// Gets the selectable users for this profile.
     /// </summary>
     public IReadOnlyCollection<SshConnectionUser> Users { get; init; } = [];
@@ -156,6 +168,8 @@ public sealed class SshConnectionProfile
             EnvironmentValues = user.EnvironmentValues,
             WebPublicSites = user.WebPublicSites,
             Services = Services,
+            TerminalEnabled = TerminalEnabled,
+            Maintenance = Maintenance,
             Users = Users,
         };
     }

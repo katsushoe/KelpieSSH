@@ -1480,7 +1480,16 @@ printf 'scanRoot=%s\n' "$root"
 printf 'exists=%s\n' "$exists"
 printf 'depth=%s\n' "$depth"
 
-if [ "$exists" = true ]; then
+if [ -L "$root" ]; then
+    printf 'error=scanRoot is a symbolic link; use its target: %s\n' "$(readlink "$root")"
+    exit 2
+fi
+
+if [ -f "$root" ]; then
+    scanned=1
+    files=1
+    estimated_bytes=$(stat -c '%s' "$root" 2>/dev/null || printf '0')
+elif [ "$exists" = true ]; then
     find_depth=$((depth + 1))
     while IFS= read -r path; do
         [ "$scanned" -ge "$limit" ] && break
@@ -1531,28 +1540,55 @@ if [ ! -e "$root" ]; then
     exit 2
 fi
 
+if [ -L "$root" ]; then
+    printf 'backupCreated=false\n'
+    printf 'error=scanRoot is a symbolic link; use its target: %s\n' "$(readlink "$root")"
+    exit 2
+fi
+
 find_depth=$((depth + 1))
+min_depth=1
+base="$root"
+# A single file is archived under its own name.
+if [ -f "$root" ]; then
+    min_depth=0
+    base=$(dirname "$root")
+fi
+
 entries=0
+symlinks=0
 bytes_total=0
+limit_reached=false
+umask 077
 : > "$list_path"
 
 while IFS= read -r path; do
-    [ "$entries" -ge "$limit" ] && break
-    [ -f "$path" ] || continue
-    [ -L "$path" ] && continue
+    if [ "$entries" -ge "$limit" ]; then
+        limit_reached=true
+        break
+    fi
+    # Symbolic links are archived as links (not followed) so CLI links and unit aliases can be restored.
+    if [ -L "$path" ]; then
+        symlinks=$((symlinks + 1))
+    elif [ ! -f "$path" ]; then
+        continue
+    fi
 
     size=$(stat -c '%s' "$path" 2>/dev/null || printf '0')
     bytes_total=$((bytes_total + size))
-    rel=${path#"$root"/}
-    printf '%s\n' "$rel" >> "$list_path"
+    rel=${path#"$base"/}
+    # The ./ prefix keeps tar from reading a file name that starts with a dash as an option.
+    printf './%s\n' "$rel" >> "$list_path"
     entries=$((entries + 1))
 done <<EOF
-$(find "$root" -mindepth 1 -maxdepth "$find_depth" -xdev -type f -print 2>/dev/null)
+$(find "$root" -mindepth "$min_depth" -maxdepth "$find_depth" -xdev \( -type f -o -type l \) -print 2>/dev/null)
 EOF
 
-tar_output=$(tar -C "$root" -czf "$backup_path" -T "$list_path" 2>&1)
+tar_output=$(tar -C "$base" -czf "$backup_path" -T "$list_path" 2>&1)
 tar_code=$?
 rm -f "$list_path"
+# The archive may hold files only root can read, so only root and the calling account's group may read it.
+chown "0:${SUDO_GID:-0}" "$backup_path" 2>/dev/null && chmod 0640 "$backup_path" 2>/dev/null
 
 if [ "$tar_code" -eq 0 ]; then
     tar -tf "$backup_path" >/dev/null 2>&1
@@ -1564,6 +1600,8 @@ fi
 printf 'backupCreated=%s\n' "$([ "$tar_code" -eq 0 ] && printf true || printf false)"
 printf 'backupPath=%s\n' "$backup_path"
 printf 'entriesAdded=%s\n' "$entries"
+printf 'limitReached=%s\n' "$limit_reached"
+printf 'symlinksAdded=%s\n' "$symlinks"
 printf 'bytesAdded=%s\n' "$bytes_total"
 printf 'archiveReadable=%s\n' "$([ "$readable_code" -eq 0 ] && printf true || printf false)"
 printf 'standardErrorSummary=%s\n' "$(printf '%s\n' "$tar_output" | sed -n '1{s/[[:cntrl:]]//g;s/^\(.\{0,120\}\).*/\1/;p;}')"
@@ -1650,6 +1688,41 @@ printf 'missingHashFields=%s\n' "$missing"
 printf 'chainBreaks=%s\n' "$breaks"
 
 [ "$breaks" -eq 0 ] || exit 1
+""";
+
+    private const string AuditJournalExportScript = """
+limit="$1"
+LC_ALL=C
+export LC_ALL
+
+printf 'exportVersion=1\n'
+printf 'auditSource=journal\n'
+if ! command -v journalctl >/dev/null 2>&1; then
+    printf 'journalAvailable=false\n'
+    exit 2
+fi
+
+printf 'journalAvailable=true\n'
+printf 'journalPersistent=%s\n' "$([ -d /var/log/journal ] && printf true || printf false)"
+
+# Only entries written by root count: any user can run logger with the same tag.
+if ! entries=$(journalctl -q --no-pager -o short-iso -n "$limit" _UID=0 -t kelpie-audit -t kelpie-helper-update 2>/dev/null); then
+    printf 'readable=false\n'
+    exit 3
+fi
+
+printf 'readable=true\n'
+# The second field is the host name, which is not exported.
+printf '%s\n' "$entries" | tr -d '\000-\010\013-\037\177' | awk '
+NF > 2 {
+    time = $1
+    $1 = ""
+    $2 = ""
+    sub(/^ +/, "")
+    count++
+    printf "record=%d:%s %s\n", count, time, substr($0, 1, 600)
+}
+END { printf "records=%d\n", count }'
 """;
 
     private const string AuditExportScript = """
@@ -2043,6 +2116,13 @@ exit "$code"
             TimeSpan.FromSeconds(30),
             [
                 new AllowedCommandParameterDefinition("logPath", MaxLength: 180, Pattern: AuditLogPathPattern),
+                new AllowedCommandParameterDefinition("limit", Pattern: BoundedListLimitPattern),
+            ]),
+        new(
+            "audit_journal_export",
+            CreateEncodedSudoShellCommand(AuditJournalExportScript, "{limit}"),
+            TimeSpan.FromSeconds(30),
+            [
                 new AllowedCommandParameterDefinition("limit", Pattern: BoundedListLimitPattern),
             ]),
         new(

@@ -105,8 +105,10 @@ public sealed partial class KelpieTools
             CreateSshToolCapability("ssh_backup_plan_check", "backup_plan_check", commands),
             CreateSshToolCapability("ssh_backup_run", "backup_run", commands),
             CreateSshToolCapability("ssh_backup_verify", "backup_verify", commands),
+            CreateSshToolCapability("ssh_rpm_local_inspect", MaintenanceCommandProvider.RpmInspectCommand, commands),
+            CreateSshToolCapability("ssh_rpm_local_install", MaintenanceCommandProvider.RpmInstallCommand, commands),
             CreateSshToolCapability("ssh_audit_verify", "audit_verify", commands),
-            CreateSshToolCapability("ssh_audit_export", "audit_export", commands),
+            CreateSshToolCapability("ssh_audit_export", "audit_journal_export", commands),
             CreateSshToolCapability("ssh_check_http_local", "check_http_local", commands),
             CreateSshToolCapability("ssh_check_tcp_connect_local", "check_tcp_connect_local", commands),
             CreateSshToolCapability("ssh_get_listening_ports", "get_listening_ports", commands),
@@ -126,6 +128,7 @@ public sealed partial class KelpieTools
             CreateSshToolCapability("ssh_pkg_install", "pkg_install", commands),
             CreateSshToolCapability("ssh_pkg_simulate_remove", "pkg_simulate_remove", commands),
             CreateSshToolCapability("ssh_pkg_remove", "pkg_remove", commands),
+            .. CreateMaintenanceToolCapabilities(profile, commands),
             CreateSshToolCapability("ssh_certbot_check_install", "certbot_check_install", commands),
             CreateSshToolCapability("ssh_certbot_install", "certbot_install", commands),
             CreateSshToolCapability("ssh_service_restart", "service_restart", commands),
@@ -169,6 +172,32 @@ public sealed partial class KelpieTools
                 KelpiePolicyNames.AllowSetEnvironmentValues,
                 "EnvironmentSet"),
         ];
+    }
+
+    /// <summary>
+    /// Lists one capability per declared maintenance script, database and config check, so callers can discover the declared names
+    /// (the command name ends with the declared name, for example maintenance_script_run__wonderdungeon-prod).
+    /// </summary>
+    private static IEnumerable<SshToolCapability> CreateMaintenanceToolCapabilities(
+        SshConnectionProfile profile,
+        IReadOnlyDictionary<string, SshCommandCapability> commands)
+    {
+        foreach (var name in (profile.Maintenance.Scripts ?? []).Keys.Order(StringComparer.Ordinal))
+        {
+            yield return CreateSshToolCapability("ssh_maintenance_script_check", MaintenanceCommandProvider.ScriptCheckPrefix + name, commands);
+            yield return CreateSshToolCapability("ssh_maintenance_script_run", MaintenanceCommandProvider.ScriptRunPrefix + name, commands);
+        }
+
+        foreach (var name in (profile.Maintenance.Databases ?? []).Keys.Order(StringComparer.Ordinal))
+        {
+            yield return CreateSshToolCapability("ssh_database_readonly_count", MaintenanceCommandProvider.DatabaseCountPrefix + name, commands);
+            yield return CreateSshToolCapability("ssh_database_readonly_integrity_check", MaintenanceCommandProvider.DatabaseIntegrityPrefix + name, commands);
+        }
+
+        foreach (var name in (profile.Maintenance.ConfigChecks ?? []).Keys.Order(StringComparer.Ordinal))
+        {
+            yield return CreateSshToolCapability("ssh_php_fpm_config_test", MaintenanceCommandProvider.ConfigCheckPrefix + name, commands);
+        }
     }
 
     private static SshToolCapability CreateFileExportToolCapability(SshConnectionProfile profile)

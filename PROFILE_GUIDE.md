@@ -269,6 +269,8 @@ kelpiemcp forget vps01
 | `Services.Nginx.Group` | no | string | none | Nginx worker group. |
 | `Services.Nginx.Port` | no | integer | none | Must be `1` to `65535` when set. |
 | `Services.Nginx.Root` | no | string | none | Web public root. Also used by the `WebUser` role when `WebPublicSites` is not configured. |
+| `Terminal.Enabled` | no | boolean | `true` | `false` makes `ssh_terminal_open` refuse the profile. Use it on a profile whose account holds sudo rights. |
+| `Maintenance` | no | object | empty object | Privileged maintenance targets for the `ssh_maintenance_*`, `ssh_database_readonly_*`, `ssh_php_fpm_config_test` and `ssh_rpm_local_*` tools. See [`Maintenance`](#maintenance). |
 | `WebPublicSites` | no | dictionary object or array | provider default site | Provider default site is `default` at `/var/www/html` with safe static extensions. |
 | `WebPublicSites.<siteKey>.SiteKey` | no in object form | string | dictionary key | Required for array items. Must not be empty. |
 | `WebPublicSites.<siteKey>.DisplayName` | no | string | `siteKey` | Human-readable site label. |
@@ -936,6 +938,85 @@ Example:
 | `Services.Nginx.Group` | no | none | Nginx worker group. |
 | `Services.Nginx.Port` | no | none | Nginx listen port. Must be 1 to 65535. |
 | `Services.Nginx.Root` | no | none | Web public root. Also used by `WebUser` role. |
+
+### `Terminal`
+
+Interactive terminal settings.
+
+```json
+{
+  "Terminal": {
+    "Enabled": false
+  }
+}
+```
+
+| Field | Required | Initial value | Description |
+| :--- | :---: | :--- | :--- |
+| `Terminal.Enabled` | no | `true` | When `false`, `ssh_terminal_open` refuses the profile, so the account's rights are reached only through dedicated operations. |
+
+Raw terminal input bypasses the per-command allowlist, checks and confirmation. Keep sudo rights on an account whose profile sets `Terminal.Enabled` to `false`, and give the terminal profile an account without sudo. See [ADR-0018](docs/adr/ADR-0018-TERMINAL-ACCOUNT-SEPARATION.md).
+Disabling the terminal is a privilege reduction. Enabling it again is a privilege expansion and needs administrator confirmation on `profile_reload`.
+
+### `Maintenance`
+
+Declares the targets of the privileged maintenance tools. Callers can only choose among the names and values declared here; directories, file patterns, users and database paths are fixed by the profile. Use it on a profile whose account holds sudo rights and whose terminal is disabled (`Terminal.Enabled: false`, see [ADR-0018](docs/adr/ADR-0018-TERMINAL-ACCOUNT-SEPARATION.md) and [ADR-0019](docs/adr/ADR-0019-PROFILE-DECLARED-MAINTENANCE.md)).
+
+```json
+{
+  "Name": "vps01-ops",
+  "Mode": "Expert",
+  "Terminal": { "Enabled": false },
+  "Maintenance": {
+    "Scripts": {
+      "wonderdungeon-prod": {
+        "Directory": "/tmp/wonderdungeon-upload",
+        "FilePattern": "^update-prod-[0-9a-f]{7}\\.sh$",
+        "Actions": [ "update", "rollback", "check", "status" ],
+        "TimeoutSeconds": 900
+      }
+    },
+    "Databases": {
+      "wonderdungeon": {
+        "Engine": "sqlite",
+        "Path": "/var/lib/wonderdungeon/online.db",
+        "RunAs": "wonderdungeon",
+        "Tables": [ "players" ]
+      }
+    },
+    "ConfigChecks": {
+      "php85": {
+        "Engine": "php-fpm",
+        "Executable": "/opt/akatsukisoft/php85/{version}/sbin/php-fpm",
+        "ConfigFile": "/etc/php-fpm.conf",
+        "IniFile": "/etc/opt/akatsukisoft/php85/php.ini"
+      }
+    },
+    "LocalPackages": {
+      "StagingRoots": [ "/home/alma/rpm-staging" ]
+    }
+  }
+}
+```
+
+| Field | Required | Initial value | Description |
+| :--- | :---: | :--- | :--- |
+| `Maintenance.Scripts.<name>` | no | none | Uploaded script run as root by `ssh_maintenance_script_run`. `<name>` matches `^[a-z][a-z0-9_-]{0,63}$`. |
+| `Maintenance.Scripts.<name>.Directory` | yes | none | Absolute upload directory. No `.` or `..` segments. |
+| `Maintenance.Scripts.<name>.FilePattern` | yes | none | Anchored regular expression (`^...$`) for allowed file names, without `/`. |
+| `Maintenance.Scripts.<name>.Actions` | yes | none | Allowed first arguments, each matching `^[a-z][a-z0-9-]{0,31}$`. |
+| `Maintenance.Scripts.<name>.TimeoutSeconds` | no | `600` | Run timeout, `1` to `3600`. |
+| `Maintenance.Databases.<name>.Engine` | no | `sqlite` | Only `sqlite` is supported. |
+| `Maintenance.Databases.<name>.Path` | yes | none | Absolute database file path. |
+| `Maintenance.Databases.<name>.RunAs` | yes | none | Service user that opens the database read-only. `root` is rejected. The profile account needs sudo rights to run commands as this user. |
+| `Maintenance.Databases.<name>.Tables` | no | empty | Tables that may be counted. Empty allows any identifier. |
+| `Maintenance.ConfigChecks.<name>.Engine` | no | `php-fpm` | Only `php-fpm` is supported. |
+| `Maintenance.ConfigChecks.<name>.Executable` | yes | none | Absolute path of the `php-fpm` binary run by `ssh_php_fpm_config_test`. One whole segment may be `{version}`, chosen by the caller. |
+| `Maintenance.ConfigChecks.<name>.ConfigFile` | yes | none | Absolute path of the php-fpm configuration file. |
+| `Maintenance.ConfigChecks.<name>.IniFile` | no | empty | Absolute path of php.ini. Empty uses the binary's default. |
+| `Maintenance.LocalPackages.StagingRoots` | no | empty | Directories local `.rpm` files may be inspected and installed from (dnf, yum and zypper profiles). |
+
+Any change to `Maintenance` is a privilege expansion on `profile_reload` and needs administrator confirmation; removing the section is a privilege reduction.
 
 ### `WebPublicSites`
 

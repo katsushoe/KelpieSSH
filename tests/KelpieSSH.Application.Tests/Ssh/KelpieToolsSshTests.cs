@@ -3482,6 +3482,21 @@ public sealed class KelpieToolsSshTests
     }
 
     [Fact]
+    public async Task ExportSshAuditAsync_ByDefault_ShouldReadTheSystemJournal()
+    {
+        var profile = CreateProfile("vps01", mode: KelpiePolicyMode.Maintenance);
+        var runner = new FakeSshCommandRunner();
+        var service = CreateProviderBackedService(runner);
+        var profiles = new SshConnectionProfileCatalog([profile]);
+
+        var result = await KelpieTools.ExportSshAuditAsync(service, profiles, "vps01", limit: "50");
+
+        result.Error.Should().BeNull();
+        result.CommandName.Should().Be("audit_journal_export");
+        result.CommandText.Should().Contain("sh -s -- '50'");
+    }
+
+    [Fact]
     public async Task RunAllowedSshCommandAsync_ShouldRejectAuditCommand()
     {
         var profile = CreateProfile("vps01");
