@@ -551,9 +551,10 @@ public sealed partial class KelpieTools
 
     /// <summary>
     /// Writes one local file directly to a provider-approved site root without returning its content.
+    /// Set <c>preservePermissions</c> to keep the owner, group and mode of an existing file, including a root-owned one.
     /// </summary>
     [McpServerTool(Name = "web_file_write_from_local")]
-    [Description("Reads a bounded local regular file, verifies its required SHA-256, and writes it atomically to one provider-approved web path without returning file content.")]
+    [Description("Reads a bounded local regular file, verifies its required SHA-256, and writes it atomically to one provider-approved web path without returning file content. Set preservePermissions=true to replace an existing root-owned file while keeping its owner, group, and mode; the confirmation token then ends with :preserve:atomic.")]
     public static async Task<WebPublicFileWriteResult> WriteWebFileFromLocalAsync(
         SshCommandService sshCommandService,
         ISshConnectionProfileCatalog profileCatalog,
@@ -568,12 +569,14 @@ public sealed partial class KelpieTools
         string? owner = null,
         string? mode = null,
         bool atomic = true,
+        bool preservePermissions = false,
         CancellationToken cancellationToken = default)
     {
         var normalizedLocalPath = Path.GetFullPath(localPath);
         var normalizedExpectedSha256 = expectedSha256.Trim().ToLowerInvariant();
         var permissionSuffix = CreateWritePermissionConfirmationSuffix(owner, mode);
-        var target = $"{siteKey}:{remotePath}:{normalizedLocalPath}:{normalizedExpectedSha256}{permissionSuffix}:atomic";
+        var preserveSuffix = preservePermissions ? ":preserve" : string.Empty;
+        var target = $"{siteKey}:{remotePath}:{normalizedLocalPath}:{normalizedExpectedSha256}{permissionSuffix}{preserveSuffix}:atomic";
         KpLog.Info($"MCP SSH tool called: web_file_write_from_local siteKey={siteKey}, profile={profileName}, remotePath={remotePath}, localPath={normalizedLocalPath}");
 
         if (!atomic)
@@ -646,6 +649,7 @@ public sealed partial class KelpieTools
             contentType: contentType,
             owner: owner,
             mode: mode,
+            preservePermissions: preservePermissions,
             cancellationToken: cancellationToken);
     }
 
