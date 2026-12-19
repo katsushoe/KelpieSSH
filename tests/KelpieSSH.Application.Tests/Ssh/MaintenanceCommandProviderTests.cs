@@ -280,6 +280,47 @@ public sealed class MaintenanceCommandProviderTests
         profile.Maintenance.LocalPackages.StagingRoots.Should().Equal("/home/alma/rpm-staging");
     }
 
+    [Fact]
+    public async Task ManagedOperation_ShouldKeepTheDeclarationsAndThePinnedHostKeyOnTheWayToTheRunner()
+    {
+        // The MCP tools pass the profile through SshRemoteOperation; the declarations must survive that conversion.
+        var runner = new RecordingRunner();
+        var service = new SshCommandService(CommandProcessingProviderCatalog.CreateDefault(), runner);
+        var profile = CreateProfile(CreateMaintenance());
+        var operation = SshRemoteOperation.FromProfile(
+            new SshConnectionProfile
+            {
+                Name = profile.Name,
+                Host = profile.Host,
+                UserName = profile.UserName,
+                PrivateKeyPath = profile.PrivateKeyPath,
+                HostKeyFingerprintSha256 = "SHA256:pinned-for-test",
+                OsFamily = profile.OsFamily,
+                PackageManager = profile.PackageManager,
+                Mode = profile.Mode,
+                Maintenance = profile.Maintenance,
+            },
+            "managed",
+            "maintenance_script_check__wonderdungeon-prod",
+            Arguments("update-prod-ee17df7.sh", "update", Sha));
+
+        var result = await service.ExecuteAsync(operation, KelpieExecutionChannel.Mcp);
+
+        result.CommandName.Should().Be("maintenance_script_check__wonderdungeon-prod");
+        runner.Requests.Should().ContainSingle();
+        runner.Requests[0].Profile.HostKeyFingerprintSha256.Should().Be("SHA256:pinned-for-test");
+        operation.ToConnectionProfile().Maintenance.GetScript("wonderdungeon-prod").Directory.Should().Be("/tmp/wonderdungeon-upload");
+    }
+
+    [Fact]
+    public void RemoteTarget_ShouldNotReadMaintenanceDeclarationsFromCallerJson()
+    {
+        var target = System.Text.Json.JsonSerializer.Deserialize<SshRemoteTarget>(
+            """{"os_family":"rhel","maintenance":{"Scripts":{"x":{"Directory":"/tmp","FilePattern":"^a$","Actions":["run"]}}}}""");
+
+        target!.Maintenance.Should().BeNull();
+    }
+
     [Theory]
     [InlineData("maintenance_script_check__wonderdungeon-prod")]
     [InlineData("maintenance_script_run__wonderdungeon-prod")]
@@ -399,6 +440,18 @@ public sealed class MaintenanceCommandProviderTests
         };
         options.Validate();
         return options;
+    }
+
+    private sealed class RecordingRunner : ISshCommandRunner
+    {
+        public List<SshCommandRequest> Requests { get; } = [];
+
+        public Task<SshCommandResult> ExecuteAsync(SshCommandRequest request, CancellationToken cancellationToken = default)
+        {
+            Requests.Add(request);
+            var now = DateTimeOffset.UtcNow;
+            return Task.FromResult(new SshCommandResult(request.CommandName, request.CommandText, 0, "exists=true\n", string.Empty, now, now, false));
+        }
     }
 
     private static SshConnectionProfile CreateProfile(
