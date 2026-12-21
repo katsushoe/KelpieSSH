@@ -185,6 +185,24 @@ internal sealed class LibcUnixPermissionOperations : IUnixPermissionOperations
         return Marshal.PtrToStructure<Group>(pointer).Gid;
     }
 
+    public string GetUserName(uint uid)
+    {
+        EnsureUnix();
+
+        var pointer = getpwuid(uid);
+        var name = pointer == IntPtr.Zero ? null : Marshal.PtrToStructure<Passwd>(pointer).Name;
+        return string.IsNullOrEmpty(name) ? uid.ToString(CultureInfo.InvariantCulture) : name;
+    }
+
+    public string GetGroupName(uint gid)
+    {
+        EnsureUnix();
+
+        var pointer = getgrgid(gid);
+        var name = pointer == IntPtr.Zero ? null : Marshal.PtrToStructure<Group>(pointer).Name;
+        return string.IsNullOrEmpty(name) ? gid.ToString(CultureInfo.InvariantCulture) : name;
+    }
+
     public void ChangeOwner(string path, uint uid, uint gid)
     {
         EnsureUnix();
@@ -253,6 +271,12 @@ internal sealed class LibcUnixPermissionOperations : IUnixPermissionOperations
     [DllImport("libc", EntryPoint = "getgrnam", SetLastError = true, CharSet = CharSet.Ansi)]
     private static extern IntPtr getgrnam(string name);
 
+    [DllImport("libc", EntryPoint = "getpwuid", SetLastError = true)]
+    private static extern IntPtr getpwuid(uint uid);
+
+    [DllImport("libc", EntryPoint = "getgrgid", SetLastError = true)]
+    private static extern IntPtr getgrgid(uint gid);
+
     [DllImport("libc", EntryPoint = "chown", SetLastError = true, CharSet = CharSet.Ansi)]
     private static extern int chown(string path, uint owner, uint group);
 
@@ -277,6 +301,8 @@ internal sealed class LibcUnixPermissionOperations : IUnixPermissionOperations
         private readonly IntPtr _gecos;
         private readonly IntPtr _directory;
         private readonly IntPtr _shell;
+
+        public string? Name => Marshal.PtrToStringAnsi(_name);
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -288,6 +314,8 @@ internal sealed class LibcUnixPermissionOperations : IUnixPermissionOperations
         public readonly uint Gid;
 
         private readonly IntPtr _members;
+
+        public string? Name => Marshal.PtrToStringAnsi(_name);
     }
 
     [StructLayout(LayoutKind.Sequential)]

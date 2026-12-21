@@ -38,6 +38,12 @@ public interface IUnixPermissionOperations
 
     uint ResolveGroupId(string group);
 
+    /// <summary>Returns the user name for <paramref name="uid"/>, or the number when no account has it.</summary>
+    string GetUserName(uint uid);
+
+    /// <summary>Returns the group name for <paramref name="gid"/>, or the number when no group has it.</summary>
+    string GetGroupName(uint gid);
+
     void ChangeOwner(string path, uint uid, uint gid);
 
     void ChangeMode(string path, uint mode);

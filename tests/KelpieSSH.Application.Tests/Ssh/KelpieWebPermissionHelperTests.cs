@@ -21,7 +21,7 @@ public sealed class KelpieWebPermissionHelperTests
 
         exitCode.Should().Be(0);
         error.ToString().Should().BeEmpty();
-        output.ToString().Should().StartWith("kelpie-web-permission-helper 0.2.4.0");
+        output.ToString().Should().StartWith("kelpie-web-permission-helper 0.2.4.1");
     }
 
     [Fact]
@@ -488,6 +488,38 @@ public sealed class KelpieWebPermissionHelperTests
         operations.ModeChanges.Should().Contain(change => change.Mode == 0x1A4u);
         output.ToString().Should().Contain("\"Created\":true");
         output.ToString().Should().Contain("\"BackupPath\":\"\"");
+    }
+
+    [Fact]
+    public void Run_ShouldReportTheActualOwnerAndGroupOfAPreservedRootOwnedFile()
+    {
+        const string target = "/var/www/products.html";
+        var operations = new FakeUnixPermissionOperations();
+        ConfigureManagedPolicy(operations, "/products.html", "Update");
+        operations.Directories.Add("/var/www");
+        operations.Files.Add(target);
+        operations.FileContents[target] = Encoding.UTF8.GetBytes("old");
+        operations.OwnerIds[target] = (0, 0);
+        operations.Modes[target] = "644";
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        var exitCode = PermissionHelper.Run(
+            [
+                "write-file", Encode("/var/www"), Encode("/products.html"),
+                Convert.ToBase64String(Encoding.UTF8.GetBytes("new")), "1000", "0",
+                Encode(string.Empty), Encode(string.Empty), "-", "0", "1",
+            ],
+            operations,
+            output,
+            error);
+
+        exitCode.Should().Be(0, error.ToString());
+        operations.OwnerIds[target].Should().Be((0u, 0u));
+        output.ToString().Should().Contain("\"Owner\":\"root\"");
+        output.ToString().Should().Contain("\"Group\":\"root\"");
+        output.ToString().Should().Contain("\"Mode\":\"644\"");
+        output.ToString().Should().Contain("\"PermissionsPreserved\":true");
     }
 
     [Fact]
@@ -1184,6 +1216,26 @@ public sealed class KelpieWebPermissionHelperTests
                 "www-data" => 33,
                 "root" => 0,
                 _ => throw new InvalidOperationException("group was not found: " + group),
+            };
+        }
+
+        public string GetUserName(uint uid)
+        {
+            return uid switch
+            {
+                1000 => "deploy",
+                0 => "root",
+                _ => uid.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            };
+        }
+
+        public string GetGroupName(uint gid)
+        {
+            return gid switch
+            {
+                33 => "www-data",
+                0 => "root",
+                _ => gid.ToString(System.Globalization.CultureInfo.InvariantCulture),
             };
         }
 

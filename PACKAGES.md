@@ -32,10 +32,10 @@ For Japanese documentation, see [docs/ja/PACKAGES.ja.md](docs/ja/PACKAGES.ja.md)
 
 | Unit | Project | Version | Purpose | Placement |
 | :--- | :--- | :--- | :--- | :--- |
-| `kelpie` | `src/KelpieClientCommand/KelpieClientCommand.csproj` | `0.3.22.0` | VPS operation CLI. | `KelpieHome/bin/kelpie.exe` |
+| `kelpie` | `src/KelpieClientCommand/KelpieClientCommand.csproj` | `0.3.22.1` | VPS operation CLI. | `KelpieHome/bin/kelpie.exe` |
 | `kelpiemcp` | `src/KelpieServerCommand/KelpieServerCommand.csproj` | `0.4.3.0` | MCP server control and human-only remote policy/helper administration CLI. | `KelpieHome/bin/kelpiemcp.exe` |
 | `KelpieMCPServer` | `src/KelpieMCPServer/KelpieMCPServer.csproj` | `0.4.3.1` | Streamable HTTP MCP server. | `KelpieHome/bin/mcp/KelpieMCPServer.exe` |
-| `kelpie-web-permission-helper` | `src/KelpieWebPermissionHelper/KelpieWebPermissionHelper.csproj` | `0.2.4.0` | Optional Linux-side helper for web permission and managed policy operations. | `/usr/local/libexec/kelpie/kelpie-web-permission-helper` |
+| `kelpie-web-permission-helper` | `src/KelpieWebPermissionHelper/KelpieWebPermissionHelper.csproj` | `0.2.4.1` | Optional Linux-side helper for web permission and managed policy operations. | `/usr/local/libexec/kelpie/kelpie-web-permission-helper` |
 
 Windows x64 MSI built with WiX Toolset is the standard binary deliverable. ZIP is supplemental and includes `Install-Kelpie.ps1` for per-user installation and `PATH` registration. Library NuGet publication is outside the initial public distribution scope. See [OSS scope and distribution policy](docs/OSS_SCOPE.md) for artifact, signing and publication requirements.
 

@@ -5425,6 +5425,8 @@ SSH実行前に、file不存在、local reparse point、256 MiB（268,435,456 by
 
 - confirmation tokenは、正規化済みlocal path、remote path、expected hash、owner、mode、atomic modeへ束縛されます。`preservePermissions: true`のときtokenは`:preserve:atomic`で終わり、指定なしで発行したtokenは受け付けません。
 - remote helperが書き込みを拒否した場合、エラーメッセージの`The remote atomic write failed:`の後に、helperの最初の`ERROR:`行（最大200文字）を含めます。
+- このtoolはbackupを作りません。結果の`backupPath`は空で、`web_file_rollback`では元に戻せず、`web_file_commit`も不要です。元に戻すには、元の内容のfileをこのtoolで再度書き込みます。結果の`previousSha256`で元の内容を照合できます。
+- 結果の`owner`・`group`は、書き込み後のdestinationの実際の所有者・グループです（helper 0.2.4.1以降。それより前のhelperは要求値を返すため、`preservePermissions`では空になります）。
 - KelpieMCPServer processには、事前に`localPath`のOS読み取り権限が必要です。
 - この`expectedSha256`はlocal upload payloadを検証します。`web_file_write`の同名引数と異なり、既存remote fileに対する事前条件ではありません。
 - 固定のlocal safety上限256 MiBとsite別`MaxWriteBytes`は独立しており、両方がfile sizeを許可する必要があります。local上限用の追加設定キーはありません。
