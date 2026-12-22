@@ -20,6 +20,7 @@ public sealed class AllowedCommandCatalogTests
             "get_listening_ports",
             "get_failed_services",
             "cron_write",
+            "cron_remove",
             "cron_rollback",
             "user_apply_group_change",
             "user_rollback_group_change",
@@ -51,6 +52,7 @@ public sealed class AllowedCommandCatalogTests
             .RiskLevel.Should().Be(SshCommandRiskLevel.ConfirmRequired);
         commands.Where(command => command.Name is not (
                 "cron_write"
+                or "cron_remove"
                 or "cron_rollback"
                 or "user_apply_group_change"
                 or "user_rollback_group_change"
@@ -65,7 +67,7 @@ public sealed class AllowedCommandCatalogTests
                
                ))
             .Should().OnlyContain(command => command.RiskLevel == SshCommandRiskLevel.ReadOnly);
-        commands.Where(command => command.Name is "cron_write" or "cron_rollback" or "user_apply_group_change" or "user_rollback_group_change" or "user_apply_permission_change" or "user_rollback_permission_change" or "firewall_apply_rule" or "backup_run")
+        commands.Where(command => command.Name is "cron_write" or "cron_remove" or "cron_rollback" or "user_apply_group_change" or "user_rollback_group_change" or "user_apply_permission_change" or "user_rollback_permission_change" or "firewall_apply_rule" or "backup_run")
             .Should().OnlyContain(command => command.RiskLevel == SshCommandRiskLevel.ConfirmRequired);
     }
 

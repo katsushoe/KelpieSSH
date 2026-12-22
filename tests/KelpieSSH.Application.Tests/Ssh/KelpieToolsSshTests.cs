@@ -302,6 +302,7 @@ public sealed class KelpieToolsSshTests
         result.Tools.Should().Contain(tool => tool.ToolName == "ssh_cron_list" && tool.Available);
         result.Tools.Should().Contain(tool => tool.ToolName == "ssh_cron_check_write" && tool.Available);
         result.Tools.Should().Contain(tool => tool.ToolName == "ssh_cron_write" && tool.Available && tool.RequiresConfirmation);
+        result.Tools.Should().Contain(tool => tool.ToolName == "ssh_cron_remove" && tool.Available && tool.RequiresConfirmation);
         result.Tools.Should().Contain(tool => tool.ToolName == "ssh_cron_rollback" && tool.Available && tool.RequiresConfirmation);
         result.Tools.Should().Contain(tool => tool.ToolName == "ssh_cert_inspect" && tool.Available);
         result.Tools.Should().Contain(tool => tool.ToolName == "ssh_user_list" && tool.Available);
@@ -756,6 +757,65 @@ public sealed class KelpieToolsSshTests
         result.CommandText.Should().Contain("sh -s -- '20'");
         result.CommandText.Should().NotContain("python3");
         runner.LastRequest!.Arguments["limit"].Should().Be("20");
+    }
+
+    [Theory]
+    [InlineData(KelpiePolicyMode.Safe, false)]
+    [InlineData(KelpiePolicyMode.Maintenance, true)]
+    public async Task ListSshCronAsync_WhenRunUserIsGiven_RequiresSudoPolicy(KelpiePolicyMode mode, bool allowed)
+    {
+        var runner = new FakeSshCommandRunner();
+        var service = CreateProviderBackedService(runner);
+        var profiles = new SshConnectionProfileCatalog([CreateProfile("vps01", mode)]);
+
+        var result = await KelpieTools.ListSshCronAsync(service, profiles, "vps01", "20", "deploy");
+
+        (runner.LastRequest is not null).Should().Be(allowed, result.Error);
+        if (allowed)
+        {
+            result.CommandName.Should().Be("cron_list_user");
+            result.CommandText.Should().StartWith("sudo -n ").And.Contain("sh -s -- '20' 'deploy'");
+        }
+    }
+
+    [Theory]
+    [InlineData("default", "cron_remove:user:deploy", true)]
+    [InlineData("backup", "cron_remove:user:deploy:backup", true)]
+    [InlineData("backup", "cron_remove:user:deploy", false)]
+    [InlineData("backup", "cron_rollback:user:deploy:backup", false)]
+    public async Task RemoveSshCronAsync_RequiresTheTokenOfThatJob(string jobName, string confirmation, bool executed)
+    {
+        var runner = new FakeSshCommandRunner();
+        var service = CreateProviderBackedService(runner);
+        var profiles = new SshConnectionProfileCatalog([CreateProfile("vps01", KelpiePolicyMode.Expert)]);
+
+        var result = await KelpieTools.RemoveSshCronAsync(
+            service, profiles, "vps01", "user", "deploy", confirmation, jobName);
+
+        result.CommandName.Should().Be("cron_remove");
+        (runner.LastRequest is not null).Should().Be(executed);
+        if (executed)
+        {
+            runner.LastRequest!.Arguments["jobName"].Should().Be(jobName);
+        }
+    }
+
+    [Theory]
+    [InlineData("Backup")]
+    [InlineData("a:b")]
+    [InlineData("")]
+    [InlineData("a b")]
+    public async Task CheckSshCronWriteAsync_WhenJobNameIsUnsafe_DoesNotRun(string jobName)
+    {
+        var runner = new FakeSshCommandRunner();
+        var service = CreateProviderBackedService(runner);
+        var profiles = new SshConnectionProfileCatalog([CreateProfile("vps01")]);
+
+        var result = await KelpieTools.CheckSshCronWriteAsync(
+            service, profiles, "vps01", "user", "deploy", "*/5 * * * *", "/opt/job", "/var/log/job.log", jobName);
+
+        result.ExitCode.Should().NotBe(0);
+        runner.LastRequest.Should().BeNull();
     }
 
     [Fact]

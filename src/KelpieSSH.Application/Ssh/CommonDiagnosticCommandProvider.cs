@@ -14,6 +14,7 @@ public sealed class CommonDiagnosticCommandProvider : IAllowedCommandProvider
     private const string ServiceStatePattern = "^[a-zA-Z,-]{1,64}$";
     private const string ShellCommandTextPattern = "^[A-Za-z0-9_./:+=,@ -]{1,128}$";
     private const string CronTargetTypePattern = "^(user|system)$";
+    private const string CronJobNamePattern = "^[a-z0-9][a-z0-9_-]{0,31}$";
     private const string UserNamePattern = "^[a-z_][a-z0-9_-]{0,31}\\$?$";
     private const string GroupNamePattern = "^[a-z_][a-z0-9_-]{0,31}\\$?$";
     private const string GroupListPattern = "^[a-z_][a-z0-9_-]{0,31}(,[a-z_][a-z0-9_-]{0,31}){0,15}$";
@@ -112,47 +113,6 @@ run_item software nginx nginx -v
 run_item software firewall-cmd firewall-cmd --version
 """;
 
-    private const string CronListScript = """
-limit="$1"
-count=0
-
-print_entry() {
-    source_path="$1"
-    line="$2"
-
-    trimmed=$(printf '%s' "$line" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-    case "$trimmed" in
-        ''|\#*) return ;;
-    esac
-
-    if [ "$count" -lt "$limit" ]; then
-        printf '%s:%s\n' "$source_path" "$trimmed"
-        count=$((count + 1))
-    fi
-}
-
-for path in /etc/crontab /etc/cron.d/*; do
-    [ -f "$path" ] || continue
-    while IFS= read -r line || [ -n "$line" ]; do
-        print_entry "$path" "$line"
-        [ "$count" -ge "$limit" ] && exit 0
-    done < "$path"
-done
-
-if [ "$count" -lt "$limit" ] && command -v crontab >/dev/null 2>&1; then
-    crontab_output=$(crontab -l 2>&1)
-    crontab_code=$?
-    if [ "$crontab_code" -eq 0 ]; then
-        printf '%s\n' "$crontab_output" | while IFS= read -r line || [ -n "$line" ]; do
-            print_entry "user-crontab" "$line"
-            [ "$count" -ge "$limit" ] && exit 0
-        done
-    elif [ "$crontab_code" -ne 1 ]; then
-        printf '%s' "$crontab_output" >&2
-    fi
-fi
-""";
-
     private const string CronValidateScript = """
 expr="$1"
 run_user="$2"
@@ -211,161 +171,6 @@ printf 'runUser=%s\n' "$run_user"
 printf 'logPath=%s\n' "$log_path"
 
 [ "$ok" = true ] || exit 1
-""";
-
-    private const string CronCheckWriteScript = """
-target="$1"
-run_user="$2"
-expr="$3"
-command_text="$4"
-log_path="$5"
-
-exists=false
-if getent passwd "$run_user" >/dev/null 2>&1; then
-    exists=true
-fi
-
-target_path="/etc/cron.d/kelpie-managed"
-if [ "$target" = "user" ]; then
-    target_path="user-crontab"
-fi
-
-printf 'targetType=%s\n' "$target"
-printf 'target=%s\n' "$target_path"
-printf 'runUser=%s\n' "$run_user"
-printf 'userExists=%s\n' "$exists"
-printf 'cronExpression=%s\n' "$expr"
-printf 'logPath=%s\n' "$log_path"
-printf 'requiresConfirmation=true\n'
-printf 'confirmation=cron_write:%s:%s\n' "$target" "$run_user"
-printf 'rollbackSupported=true\n'
-
-[ "$exists" = true ] || exit 2
-""";
-
-    private const string CronWriteScript = """
-target="$1"
-run_user="$2"
-expr="$3"
-command_text="$4"
-log_path="$5"
-
-backup_dir="/var/backups/kelpie/cron"
-mkdir -p "$backup_dir"
-marker="# kelpie-managed:$target:$run_user"
-
-if [ "$target" = "user" ]; then
-    list_output=$(crontab -u "$run_user" -l 2>&1)
-    list_code=$?
-    if [ "$list_code" -eq 0 ]; then
-        existed=true
-        current="$list_output"
-    elif [ "$list_code" -eq 1 ]; then
-        existed=false
-        current=""
-    else
-        printf '%s\n' "$list_output" >&2
-        exit "$list_code"
-    fi
-    backup_path="$backup_dir/user-$run_user-latest.cron"
-    target_path="user-crontab"
-else
-    target_path="/etc/cron.d/kelpie-managed"
-    if [ -e "$target_path" ]; then
-        existed=true
-        current=$(cat "$target_path" 2>/dev/null)
-    else
-        existed=false
-        current=""
-    fi
-    backup_path="$backup_dir/system-$run_user-latest.cron"
-fi
-
-printf '%s\n' "$current" > "$backup_path"
-printf 'existed=%s\n' "$existed" > "$backup_path.meta"
-
-filtered=$(printf '%s\n' "$current" | awk -v marker="$marker" 'index($0, marker) == 0')
-if [ "$target" = "user" ]; then
-    new_line="$expr $command_text >> $log_path 2>&1 $marker"
-else
-    new_line="$expr $run_user $command_text >> $log_path 2>&1 $marker"
-fi
-
-payload=$(printf '%s\n%s\n' "$filtered" "$new_line" | sed '/^[[:space:]]*$/d')
-if [ "$target" = "user" ]; then
-    result_output=$(printf '%s\n' "$payload" | crontab -u "$run_user" - 2>&1)
-    result_code=$?
-else
-    printf '%s\n' "$payload" > "$target_path"
-    chmod 0644 "$target_path"
-    result_output=""
-    result_code=0
-fi
-
-printf 'targetType=%s\n' "$target"
-printf 'target=%s\n' "$target_path"
-printf 'runUser=%s\n' "$run_user"
-printf 'changed=%s\n' "$([ "$result_code" -eq 0 ] && printf true || printf false)"
-printf 'backupPath=%s\n' "$backup_path"
-printf 'rollbackConfirmation=cron_rollback:%s:%s\n' "$target" "$run_user"
-printf 'standardErrorSummary=%s\n' "$(printf '%s\n' "$result_output" | sed -n '1{s/[[:cntrl:]]//g;s/^\(.\{0,120\}\).*/\1/;p;}')"
-exit "$result_code"
-""";
-
-    private const string CronRollbackScript = """
-target="$1"
-run_user="$2"
-
-backup_dir="/var/backups/kelpie/cron"
-if [ "$target" = "user" ]; then
-    backup_path="$backup_dir/user-$run_user-latest.cron"
-    target_path="user-crontab"
-else
-    backup_path="$backup_dir/system-$run_user-latest.cron"
-    target_path="/etc/cron.d/kelpie-managed"
-fi
-
-meta_path="$backup_path.meta"
-if [ ! -f "$backup_path" ] || [ ! -f "$meta_path" ]; then
-    printf 'backupPath=%s\n' "$backup_path"
-    printf 'backupExists=false\n'
-    exit 2
-fi
-
-if grep -qx 'existed=true' "$meta_path"; then
-    existed=true
-else
-    existed=false
-fi
-
-payload=$(cat "$backup_path")
-if [ "$target" = "user" ]; then
-    if [ "$existed" = true ]; then
-        result_output=$(printf '%s\n' "$payload" | crontab -u "$run_user" - 2>&1)
-        result_code=$?
-    else
-        result_output=$(crontab -u "$run_user" -r 2>&1)
-        result_code=$?
-        [ "$result_code" -eq 1 ] && result_code=0
-    fi
-else
-    if [ "$existed" = true ]; then
-        printf '%s\n' "$payload" > "$target_path"
-        chmod 0644 "$target_path"
-    elif [ -e "$target_path" ]; then
-        rm -f "$target_path"
-    fi
-    result_output=""
-    result_code=0
-fi
-
-printf 'targetType=%s\n' "$target"
-printf 'target=%s\n' "$target_path"
-printf 'runUser=%s\n' "$run_user"
-printf 'backupExists=true\n'
-printf 'restored=%s\n' "$([ "$result_code" -eq 0 ] && printf true || printf false)"
-printf 'standardErrorSummary=%s\n' "$(printf '%s\n' "$result_output" | sed -n '1{s/[[:cntrl:]]//g;s/^\(.\{0,120\}\).*/\1/;p;}')"
-exit "$result_code"
 """;
 
     private const string CertificateExpiryCheckScript = """
@@ -1851,10 +1656,18 @@ exit "$code"
         new("get_dns_config", "cat /etc/resolv.conf", TimeSpan.FromSeconds(10)),
         new(
             "cron_list",
-            CreateEncodedShellCommand(CronListScript, "{limit}"),
+            CreateEncodedShellCommand(CronCommandScripts.List, "{limit}"),
             TimeSpan.FromSeconds(20),
             [
                 new AllowedCommandParameterDefinition("limit", Pattern: BoundedListLimitPattern),
+            ]),
+        new(
+            "cron_list_user",
+            CreateEncodedSudoShellCommand(CronCommandScripts.List, "{limit} {runUser}"),
+            TimeSpan.FromSeconds(20),
+            [
+                new AllowedCommandParameterDefinition("limit", Pattern: BoundedListLimitPattern),
+                new AllowedCommandParameterDefinition("runUser", Pattern: UserNamePattern),
             ]),
         new(
             "cron_validate",
@@ -1868,34 +1681,47 @@ exit "$code"
             ]),
         new(
             "cron_check_write",
-            CreateEncodedShellCommand(CronCheckWriteScript, "{targetType} {runUser} {cronExpression} {command} {logPath}"),
+            CreateEncodedShellCommand(CronCommandScripts.CheckWrite, "{targetType} {runUser} {jobName} {cronExpression} {command} {logPath}"),
             TimeSpan.FromSeconds(10),
             [
                 new AllowedCommandParameterDefinition("targetType", Pattern: CronTargetTypePattern),
                 new AllowedCommandParameterDefinition("runUser", Pattern: UserNamePattern),
+                new AllowedCommandParameterDefinition("jobName", Pattern: CronJobNamePattern),
                 new AllowedCommandParameterDefinition("cronExpression", MaxLength: 128, Pattern: CronExpressionPattern),
                 new AllowedCommandParameterDefinition("command", MaxLength: 128, Pattern: ShellCommandTextPattern),
                 new AllowedCommandParameterDefinition("logPath", MaxLength: 180, Pattern: CronLogPathPattern),
             ]),
         new(
             "cron_write",
-            CreateEncodedSudoShellCommand(CronWriteScript, "{targetType} {runUser} {cronExpression} {command} {logPath}"),
+            CreateEncodedSudoShellCommand(CronCommandScripts.Write, "{targetType} {runUser} {jobName} {cronExpression} {command} {logPath}"),
             TimeSpan.FromSeconds(30),
             [
                 new AllowedCommandParameterDefinition("targetType", Pattern: CronTargetTypePattern),
                 new AllowedCommandParameterDefinition("runUser", Pattern: UserNamePattern),
+                new AllowedCommandParameterDefinition("jobName", Pattern: CronJobNamePattern),
                 new AllowedCommandParameterDefinition("cronExpression", MaxLength: 128, Pattern: CronExpressionPattern),
                 new AllowedCommandParameterDefinition("command", MaxLength: 128, Pattern: ShellCommandTextPattern),
                 new AllowedCommandParameterDefinition("logPath", MaxLength: 180, Pattern: CronLogPathPattern),
             ],
             SshCommandRiskLevel.ConfirmRequired),
         new(
-            "cron_rollback",
-            CreateEncodedSudoShellCommand(CronRollbackScript, "{targetType} {runUser}"),
+            "cron_remove",
+            CreateEncodedSudoShellCommand(CronCommandScripts.Remove, "{targetType} {runUser} {jobName}"),
             TimeSpan.FromSeconds(30),
             [
                 new AllowedCommandParameterDefinition("targetType", Pattern: CronTargetTypePattern),
                 new AllowedCommandParameterDefinition("runUser", Pattern: UserNamePattern),
+                new AllowedCommandParameterDefinition("jobName", Pattern: CronJobNamePattern),
+            ],
+            SshCommandRiskLevel.ConfirmRequired),
+        new(
+            "cron_rollback",
+            CreateEncodedSudoShellCommand(CronCommandScripts.Rollback, "{targetType} {runUser} {jobName}"),
+            TimeSpan.FromSeconds(30),
+            [
+                new AllowedCommandParameterDefinition("targetType", Pattern: CronTargetTypePattern),
+                new AllowedCommandParameterDefinition("runUser", Pattern: UserNamePattern),
+                new AllowedCommandParameterDefinition("jobName", Pattern: CronJobNamePattern),
             ],
             SshCommandRiskLevel.ConfirmRequired),
         new(

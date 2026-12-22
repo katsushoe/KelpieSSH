@@ -57,7 +57,7 @@ This document describes the `name` and `arguments` used inside `tools/call`. In 
 | [Capabilities and inventory](#capabilities-and-inventory) | `ssh_get_capabilities`, `get_target_inventory` | Inspect target command/tool support and installed helper/software inventory. |
 | [Staged server deployment](#staged-server-deployment) | `provider_version`, `provider_capabilities`, `target_status`, `deploy_prepare`, `deploy_upload`, `deploy_activate`, `deploy_verify`, `deploy_rollback`, `deploy_cleanup` | Run an idempotent, hash-bound deployment through a configured target without disclosing credentials. |
 | [SSH diagnostics](#ssh-diagnostics) | `ssh_get_system_info`, `ssh_get_os_release`, `ssh_get_uptime`, `ssh_get_disk_usage`, `ssh_get_memory_usage`, `ssh_get_process_summary`, `ssh_get_inode_usage`, `ssh_get_mounts`, `ssh_get_network_addresses`, `ssh_get_routes`, `ssh_get_dns_config`, `ssh_check_http_local`, `ssh_check_tcp_connect_local`, `ssh_get_listening_ports`, `ssh_get_failed_services`, `ssh_get_journal_recent`, `ssh_tail_log` | Run allow-listed read-oriented diagnostics over SSH. |
-| [Cron, certificate, user, firewall, backup, and audit checks](#cron-certificate-user-firewall-backup-and-audit-checks) | `ssh_cron_list`, `ssh_cron_validate`, `ssh_cron_check_write`, `ssh_cron_write`, `ssh_cron_rollback`, `ssh_cert_inspect`, `ssh_cert_expiry_check`, `ssh_user_list`, `ssh_user_info`, `ssh_group_list`, `ssh_group_info`, `ssh_sudoers_check`, `ssh_user_usage_check`, `ssh_user_check_group_change`, `ssh_user_apply_group_change`, `ssh_user_rollback_group_change`, `ssh_user_check_permission_change`, `ssh_user_apply_permission_change`, `ssh_user_rollback_permission_change`, `ssh_user_file_ownership_check`, `ssh_user_service_usage_check`, `ssh_service_residual_config_check`, `ssh_support_report_collect`, `ssh_firewall_status`, `ssh_firewall_check_rule`, `ssh_firewall_apply_rule`, `ssh_backup_plan_check`, `ssh_backup_run`, `ssh_backup_verify`, `ssh_audit_verify`, `ssh_audit_export` | Inspect or change sensitive server-maintenance state through bounded checks and confirmation-gated operations. |
+| [Cron, certificate, user, firewall, backup, and audit checks](#cron-certificate-user-firewall-backup-and-audit-checks) | `ssh_cron_list`, `ssh_cron_validate`, `ssh_cron_check_write`, `ssh_cron_write`, `ssh_cron_remove`, `ssh_cron_rollback`, `ssh_cert_inspect`, `ssh_cert_expiry_check`, `ssh_user_list`, `ssh_user_info`, `ssh_group_list`, `ssh_group_info`, `ssh_sudoers_check`, `ssh_user_usage_check`, `ssh_user_check_group_change`, `ssh_user_apply_group_change`, `ssh_user_rollback_group_change`, `ssh_user_check_permission_change`, `ssh_user_apply_permission_change`, `ssh_user_rollback_permission_change`, `ssh_user_file_ownership_check`, `ssh_user_service_usage_check`, `ssh_service_residual_config_check`, `ssh_support_report_collect`, `ssh_firewall_status`, `ssh_firewall_check_rule`, `ssh_firewall_apply_rule`, `ssh_backup_plan_check`, `ssh_backup_run`, `ssh_backup_verify`, `ssh_audit_verify`, `ssh_audit_export` | Inspect or change sensitive server-maintenance state through bounded checks and confirmation-gated operations. |
 | [Environment](#environment) | `get_environment_keys`, `peek_environment_value`, `set_environment_value`, `list_persistent_environment_keys`, `persist_environment_value`, `remove_persistent_environment_value` | List, read, temporarily set, or persist remote environment variables under profile policy. |
 | [Generic execution](#generic-execution) | `ssh_run_allowed_command`, `ssh_run_remote_operation` | Run an allow-listed managed operation through policy checks. |
 | [Terminal and session cleanup](#terminal-and-session-cleanup) | `ssh_terminal_open`, `ssh_terminal_send`, `ssh_terminal_snapshot`, `ssh_terminal_close`, `ssh_connection_close`, `ssh_logout` | Manage an interactive SSH terminal session and clear MCP password sessions. |
@@ -1738,6 +1738,7 @@ Tools in this group:
 - [`ssh_cron_validate`](#ssh_cron_validate)
 - [`ssh_cron_check_write`](#ssh_cron_check_write)
 - [`ssh_cron_write`](#ssh_cron_write)
+- [`ssh_cron_remove`](#ssh_cron_remove)
 - [`ssh_cron_rollback`](#ssh_cron_rollback)
 - [`ssh_cert_inspect`](#ssh_cert_inspect)
 - [`ssh_cert_expiry_check`](#ssh_cert_expiry_check)
@@ -1770,12 +1771,13 @@ Tools in this group:
 
 Purpose:
 
-Lists system and current-user cron entries with a bounded result limit.
+Lists system and current-user cron entries with a bounded result limit, or only the crontab of one named user.
 
 Input arguments:
 
 - `profileName`: SSH profile name.
 - `limit`: Maximum number of rows to return.
+- `runUser`: Lists only the crontab of this user. It runs through `sudo -n`, so the profile needs a mode that allows sudo. Initial value: none.
 
 `tools/call` params sample:
 
@@ -1798,6 +1800,7 @@ Return value:
 - Return type: `SshToolResult`.
 - The returned object is serialized as MCP tool content, usually as `structuredContent` when the client supports structured tool results.
 - Error fields are empty on success and contain validation, policy, connection, or execution errors when the tool cannot complete normally.
+- Each `StandardOutput` line is `<source>:<entry>`. An entry managed by Kelpie ends with `# kelpie-managed:<targetType>:<runUser>`, followed by `:<jobName>` unless the job is `default`.
 
 Return value sample:
 
@@ -1899,11 +1902,12 @@ Checks cron write inputs, target, confirmation token, and rollback support witho
 Input arguments:
 
 - `profileName`: SSH profile name.
-- `targetType`: Target category used by the operation.
-- `runUser`: User account used to run a scheduled task or command.
+- `targetType`: `user` for the crontab of `runUser`, or `system` for `/etc/cron.d/kelpie-managed`.
+- `runUser`: User that runs the entry.
 - `cronExpression`: Cron expression.
 - `command`: Managed command text or command name accepted by policy.
-- `logPath`: Tool-specific argument of type `string` defined by the MCP schema.
+- `logPath`: Path under `/var/log` that receives the output of the command.
+- `jobName`: Job name that separates entries of the same target and user. Up to 32 characters of `a-z`, `0-9`, `_` and `-`. Initial value: `default`, which is also the entry written before job names existed.
 
 `tools/call` params sample:
 
@@ -1912,11 +1916,12 @@ Input arguments:
   "name": "ssh_cron_check_write",
   "arguments": {
     "profileName": "vps01",
-    "targetType": "service",
+    "targetType": "user",
     "runUser": "deploy",
     "cronExpression": "*/15 * * * *",
     "command": "uptime",
-    "logPath": "<value>"
+    "logPath": "/var/log/kelpie/job.log",
+    "jobName": "backup"
   }
 }
 ```
@@ -1930,6 +1935,7 @@ Return value:
 - Return type: `SshToolResult`.
 - The returned object is serialized as MCP tool content, usually as `structuredContent` when the client supports structured tool results.
 - Error fields are empty on success and contain validation, policy, connection, or execution errors when the tool cannot complete normally.
+- `StandardOutput` holds one `key=value` per line: `targetType`, `target`, `runUser`, `jobName`, `userExists`, `entryExists`, `cronExpression`, `logPath`, `requiresConfirmation`, `confirmation`, `rollbackSupported`. `entryExists=true` means the write would replace an entry; `unknown` means the crontab belongs to another user and was not read.
 
 Return value sample:
 
@@ -1955,7 +1961,7 @@ The MCP execution result body is the return value sample above, wrapped by the c
 
 Safety notes:
 
-- This tool can change remote or local state. Use the matching check or simulate tool first when available, and pass only the exact confirmation token returned by Kelpie.
+- This tool does not change any crontab or cron file.
 
 #### `ssh_cron_write`
 
@@ -1966,12 +1972,13 @@ Writes one managed cron entry after explicit confirmation and creates a rollback
 Input arguments:
 
 - `profileName`: SSH profile name.
-- `targetType`: Target category used by the operation.
-- `runUser`: User account used to run a scheduled task or command.
+- `targetType`: `user` for the crontab of `runUser`, or `system` for `/etc/cron.d/kelpie-managed`.
+- `runUser`: User that runs the entry.
 - `cronExpression`: Cron expression.
 - `command`: Managed command text or command name accepted by policy.
-- `logPath`: Tool-specific argument of type `string` defined by the MCP schema.
-- `confirmation`: Exact confirmation token returned by a check or simulate tool.
+- `logPath`: Path under `/var/log` that receives the output of the command.
+- `confirmation`: `cron_write:<targetType>:<runUser>`, followed by `:<jobName>` unless the job is `default`.
+- `jobName`: Job name that separates entries of the same target and user. Up to 32 characters of `a-z`, `0-9`, `_` and `-`. Initial value: `default`, which is also the entry written before job names existed.
 
 `tools/call` params sample:
 
@@ -1980,12 +1987,13 @@ Input arguments:
   "name": "ssh_cron_write",
   "arguments": {
     "profileName": "vps01",
-    "targetType": "service",
+    "targetType": "user",
     "runUser": "deploy",
     "cronExpression": "*/15 * * * *",
     "command": "uptime",
-    "logPath": "<value>",
-    "confirmation": "<confirmation-token-from-check-result>"
+    "logPath": "/var/log/kelpie/job.log",
+    "confirmation": "cron_write:user:deploy:backup",
+    "jobName": "backup"
   }
 }
 ```
@@ -1999,6 +2007,7 @@ Return value:
 - Return type: `SshToolResult`.
 - The returned object is serialized as MCP tool content, usually as `structuredContent` when the client supports structured tool results.
 - Error fields are empty on success and contain validation, policy, connection, or execution errors when the tool cannot complete normally.
+- `StandardOutput` holds one `key=value` per line: `replaced`, `targetType`, `target`, `runUser`, `jobName`, `changed`, `backupPath`, `rollbackConfirmation`, `standardErrorSummary`. A failed change returns `changed=false` and a nonzero `ExitCode`.
 
 Return value sample:
 
@@ -2024,31 +2033,35 @@ The MCP execution result body is the return value sample above, wrapped by the c
 
 Safety notes:
 
+- Only the entry with the same `targetType`, `runUser` and `jobName` is replaced. Other entries and comments stay as they are.
+- When the current crontab cannot be read, nothing is written.
 - This tool can change remote or local state. Use the matching check or simulate tool first when available, and pass only the exact confirmation token returned by Kelpie.
 
-#### `ssh_cron_rollback`
+#### `ssh_cron_remove`
 
 Purpose:
 
-Restores the latest Kelpie-managed cron backup after explicit confirmation.
+Removes one managed cron entry after explicit confirmation and creates a rollback backup.
 
 Input arguments:
 
 - `profileName`: SSH profile name.
-- `targetType`: Target category used by the operation.
-- `runUser`: User account used to run a scheduled task or command.
-- `confirmation`: Exact confirmation token returned by a check or simulate tool.
+- `targetType`: `user` for the crontab of `runUser`, or `system` for `/etc/cron.d/kelpie-managed`.
+- `runUser`: User that runs the entry.
+- `confirmation`: `cron_remove:<targetType>:<runUser>`, followed by `:<jobName>` unless the job is `default`.
+- `jobName`: Job name that separates entries of the same target and user. Up to 32 characters of `a-z`, `0-9`, `_` and `-`. Initial value: `default`, which is also the entry written before job names existed.
 
 `tools/call` params sample:
 
 ```json
 {
-  "name": "ssh_cron_rollback",
+  "name": "ssh_cron_remove",
   "arguments": {
     "profileName": "vps01",
-    "targetType": "service",
+    "targetType": "user",
     "runUser": "deploy",
-    "confirmation": "<confirmation-token-from-check-result>"
+    "confirmation": "cron_remove:user:deploy:backup",
+    "jobName": "backup"
   }
 }
 ```
@@ -2062,6 +2075,75 @@ Return value:
 - Return type: `SshToolResult`.
 - The returned object is serialized as MCP tool content, usually as `structuredContent` when the client supports structured tool results.
 - Error fields are empty on success and contain validation, policy, connection, or execution errors when the tool cannot complete normally.
+- `StandardOutput` holds one `key=value` per line: `targetType`, `target`, `runUser`, `jobName`, `entryExists`, `changed`, `backupPath`, `rollbackConfirmation`, `standardErrorSummary`. A missing entry returns `entryExists=false`, `changed=false` and `ExitCode` 2.
+
+Return value sample:
+
+```json
+{
+  "CommandName": "ssh_cron_remove",
+  "Host": "example.invalid",
+  "ExitCode": 0,
+  "StandardOutput": "<remote command stdout>",
+  "ProfileName": "vps01",
+  "Port": 22,
+  "CommandText": "<allow-listed command text>",
+  "TimedOut": false,
+  "StandardError": "",
+  "UserName": "deploy",
+  "Error": ""
+}
+```
+
+Execution result sample:
+
+The MCP execution result body is the return value sample above, wrapped by the client as the result of `tools/call`.
+
+Safety notes:
+
+- Only this entry is removed. Use `ssh_cron_rollback` with the same `jobName` to restore it.
+- To stop a job for a while, remove it and roll it back later.
+- This tool can change remote or local state. Use the matching check or simulate tool first when available, and pass only the exact confirmation token returned by Kelpie.
+
+#### `ssh_cron_rollback`
+
+Purpose:
+
+Restores one managed cron entry to its state before its latest write or removal, after explicit confirmation.
+
+Input arguments:
+
+- `profileName`: SSH profile name.
+- `targetType`: `user` for the crontab of `runUser`, or `system` for `/etc/cron.d/kelpie-managed`.
+- `runUser`: User that runs the entry.
+- `confirmation`: `cron_rollback:<targetType>:<runUser>`, followed by `:<jobName>` unless the job is `default`.
+- `jobName`: Job name that separates entries of the same target and user. Up to 32 characters of `a-z`, `0-9`, `_` and `-`. Initial value: `default`, which is also the entry written before job names existed.
+
+`tools/call` params sample:
+
+```json
+{
+  "name": "ssh_cron_rollback",
+  "arguments": {
+    "profileName": "vps01",
+    "targetType": "user",
+    "runUser": "deploy",
+    "confirmation": "cron_rollback:user:deploy:backup",
+    "jobName": "backup"
+  }
+}
+```
+
+Processing:
+
+KelpieMCPServer validates the MCP schema arguments, resolves any saved profile or supplied remote operation, applies the relevant policy/provider checks, runs the bounded operation, and returns the tool result to the MCP client.
+
+Return value:
+
+- Return type: `SshToolResult`.
+- The returned object is serialized as MCP tool content, usually as `structuredContent` when the client supports structured tool results.
+- Error fields are empty on success and contain validation, policy, connection, or execution errors when the tool cannot complete normally.
+- `StandardOutput` holds one `key=value` per line: `targetType`, `target`, `runUser`, `jobName`, `backupExists`, `restored`, `standardErrorSummary`.
 
 Return value sample:
 
@@ -2087,6 +2169,8 @@ The MCP execution result body is the return value sample above, wrapped by the c
 
 Safety notes:
 
+- Only this entry changes. If the latest write added it, the rollback removes it. Changes made to other entries after that write are kept.
+- One earlier state is kept per entry.
 - This tool can change remote or local state. Use the matching check or simulate tool first when available, and pass only the exact confirmation token returned by Kelpie.
 
 #### `ssh_cert_inspect`

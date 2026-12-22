@@ -53,7 +53,7 @@ HTTP request body は REST 形式ではなく JSON-RPC です。たとえば診�
 | ローカル診断 | `get_system_info`, `get_disk_usage`, `get_memory_usage`, `get_listening_ports` | `KelpieMCPServer` 実行ホストの診断。 |
 | 機能可否確認 | `ssh_get_capabilities`, `get_target_inventory` | SSH 接続先 profile ごとの OS / command / tool 可否、helper / software inventory を確認する。 |
 | 段階Server Deploy | `provider_version`, `provider_capabilities`, `target_status`, `deploy_prepare`, `deploy_upload`, `deploy_activate`, `deploy_verify`, `deploy_rollback`, `deploy_cleanup` | 資格情報を公開せず、設定済みtargetへ冪等かつhash拘束されたdeployを実行する。 |
-| SSH 診断 | `ssh_get_system_info`, `ssh_get_os_release`, `ssh_get_uptime`, `ssh_get_disk_usage`, `ssh_get_memory_usage`, `ssh_get_process_summary`, `ssh_get_inode_usage`, `ssh_get_mounts`, `ssh_get_network_addresses`, `ssh_get_routes`, `ssh_get_dns_config`, `ssh_cron_list`, `ssh_cron_validate`, `ssh_cron_check_write`, `ssh_cron_write`, `ssh_cron_rollback`, `ssh_cert_inspect`, `ssh_cert_expiry_check`, `ssh_user_list`, `ssh_user_info`, `ssh_group_list`, `ssh_group_info`, `ssh_sudoers_check`, `ssh_user_usage_check`, `ssh_user_check_group_change`, `ssh_user_apply_group_change`, `ssh_user_rollback_group_change`, `ssh_user_check_permission_change`, `ssh_user_apply_permission_change`, `ssh_user_rollback_permission_change`, `ssh_user_file_ownership_check`, `ssh_user_service_usage_check`, `ssh_service_residual_config_check`, `ssh_support_report_collect`, `ssh_firewall_status`, `ssh_firewall_check_rule`, `ssh_firewall_apply_rule`, `ssh_backup_plan_check`, `ssh_backup_run`, `ssh_backup_verify`, `ssh_audit_verify`, `ssh_audit_export`, `ssh_check_http_local`, `ssh_check_tcp_connect_local`, `ssh_get_listening_ports`, `ssh_get_failed_services`, `ssh_get_journal_recent`, `ssh_tail_log`, `ssh_run_allowed_command`, `ssh_run_remote_operation` | 許可済み SSH 診断コマンドの実行。 |
+| SSH 診断 | `ssh_get_system_info`, `ssh_get_os_release`, `ssh_get_uptime`, `ssh_get_disk_usage`, `ssh_get_memory_usage`, `ssh_get_process_summary`, `ssh_get_inode_usage`, `ssh_get_mounts`, `ssh_get_network_addresses`, `ssh_get_routes`, `ssh_get_dns_config`, `ssh_cron_list`, `ssh_cron_validate`, `ssh_cron_check_write`, `ssh_cron_write`, `ssh_cron_remove`, `ssh_cron_rollback`, `ssh_cert_inspect`, `ssh_cert_expiry_check`, `ssh_user_list`, `ssh_user_info`, `ssh_group_list`, `ssh_group_info`, `ssh_sudoers_check`, `ssh_user_usage_check`, `ssh_user_check_group_change`, `ssh_user_apply_group_change`, `ssh_user_rollback_group_change`, `ssh_user_check_permission_change`, `ssh_user_apply_permission_change`, `ssh_user_rollback_permission_change`, `ssh_user_file_ownership_check`, `ssh_user_service_usage_check`, `ssh_service_residual_config_check`, `ssh_support_report_collect`, `ssh_firewall_status`, `ssh_firewall_check_rule`, `ssh_firewall_apply_rule`, `ssh_backup_plan_check`, `ssh_backup_run`, `ssh_backup_verify`, `ssh_audit_verify`, `ssh_audit_export`, `ssh_check_http_local`, `ssh_check_tcp_connect_local`, `ssh_get_listening_ports`, `ssh_get_failed_services`, `ssh_get_journal_recent`, `ssh_tail_log`, `ssh_run_allowed_command`, `ssh_run_remote_operation` | 許可済み SSH 診断コマンドの実行。 |
 | 環境変数 | `get_environment_keys`, `peek_environment_value`, `set_environment_value`, `list_persistent_environment_keys`, `persist_environment_value`, `remove_persistent_environment_value` | profile policy に従って remote 環境変数の key 表示、値参照、一時設定、永続化を行う。 |
 | プロファイルで宣言した保守操作 | `ssh_maintenance_script_check`, `ssh_maintenance_script_run`, `ssh_database_readonly_count`, `ssh_database_readonly_integrity_check`, `ssh_php_fpm_config_test`, `ssh_rpm_local_inspect`, `ssh_rpm_local_install` | プロファイルの `Maintenance` に宣言した対象に限り、アップロードしたスクリプトのroot実行、DBの読み取り専用の件数確認、ローカルRPMの導入を行います。 |
 | SSH ターミナル / session cleanup | `ssh_terminal_open`, `ssh_terminal_send`, `ssh_terminal_snapshot`, `ssh_terminal_close`, `ssh_connection_close`, `ssh_logout` | PTY 付き対話ターミナルの操作と MCP password session の破棄。 |
@@ -1358,12 +1358,13 @@ profile の `Capabilities` と `EnvironmentValues` policy に従って、remote 
 
 目的:
 
-指定プロファイルで `cron_list` を実行し、system cron と現在の SSH user の crontab を読み取り専用で一覧化します。
+指定プロファイルで `cron_list` を実行し、system cron と現在の SSH user の crontab を読み取り専用で一覧化します。`runUser` を指定した場合は、その user の crontab だけを一覧化します。
 
 入力引数:
 
 - `profileName`: SSH プロファイル名。
 - `limit`: 最大取得行数。省略時は `100`、最大 `200`。
+- `runUser`: crontab を読む user。初期値はなし。指定時は `sudo -n` で実行するため、sudo を許可する Mode が必要です。
 
 引数サンプル:
 
@@ -1385,11 +1386,13 @@ profile の `Capabilities` と `EnvironmentValues` policy に従って、remote 
 戻り値:
 
 - `SshToolResult`
+- stdout の各行は `<読み取り元>:<cron の行>` です。Kelpie が管理する行は `# kelpie-managed:<targetType>:<runUser>` で終わり、`jobName` が `default` 以外の場合は `:<jobName>` が続きます。
 
 安全上の注意:
 
 - 読み取り専用です。
-- 任意 path や任意 user の crontab は指定できません。
+- 任意 path は指定できません。
+- 指定した user の crontab を読めない場合は失敗を返します。crontab がない場合は空の結果を返します。
 
 ### `ssh_cron_validate`
 
@@ -1449,6 +1452,7 @@ cron 変更前に、対象、実行 user、cron 式、command、log path、確�
 - `cronExpression`: 5 field cron 式。
 - `command`: 実行 command。危険文字は拒否。
 - `logPath`: `/var/log/` 配下の log path。
+- `jobName`: 同じ対象・同じ user の cron を区別するジョブ名。`a-z`、`0-9`、`_`、`-` で32文字まで。初期値は `default` で、ジョブ名に対応する前に書いた cron も `default` として扱います。
 
 確認文字列:
 
@@ -1457,7 +1461,8 @@ cron 変更前に、対象、実行 user、cron 式、command、log path、確�
 戻り値:
 
 - `SshToolResult`
-- stdout に `targetType`, `target`, `userExists`, `requiresConfirmation`, `confirmation`, `rollbackSupported` を含みます。
+- stdout に `targetType`, `target`, `runUser`, `jobName`, `userExists`, `entryExists`, `requiresConfirmation`, `confirmation`, `rollbackSupported` を含みます。
+- `entryExists=true` は、書き込むと既存の cron を置き換えることを示します。他の user の crontab は読まないため `unknown` になります。
 
 安全上の注意:
 
@@ -1478,47 +1483,89 @@ cron 変更前に、対象、実行 user、cron 式、command、log path、確�
 - `cronExpression`: 5 field cron 式。
 - `command`: 実行 command。危険文字は拒否。
 - `logPath`: `/var/log/` 配下の log path。
-- `confirmation`: `cron_write:<targetType>:<runUser>`。
+- `confirmation`: 下記の確認文字列。
+- `jobName`: 同じ対象・同じ user の cron を区別するジョブ名。`a-z`、`0-9`、`_`、`-` で32文字まで。初期値は `default` で、ジョブ名に対応する前に書いた cron も `default` として扱います。
 
 確認文字列:
 
-- `cron_write:<targetType>:<runUser>`
+- `jobName` が `default` の場合: `cron_write:<targetType>:<runUser>`
+- それ以外の場合: `cron_write:<targetType>:<runUser>:<jobName>`
 
 戻り値:
 
 - `SshToolResult`
-- stdout に `targetType`, `target`, `runUser`, `changed`, `backupPath`, `rollbackConfirmation`, `standardErrorSummary` を含みます。
+- stdout に `targetType`, `target`, `runUser`, `jobName`, `replaced`, `changed`, `backupPath`, `rollbackConfirmation`, `standardErrorSummary` を含みます。
+- 変更に失敗した場合は `changed=false` と 0 以外の `ExitCode` を返します。
 
 安全上の注意:
 
+- `targetType`、`runUser`、`jobName` がすべて同じ cron だけを置き換えます。ほかの行とコメントは変更しません。
+- 現在の crontab を読めない場合は書き込みません。
 - `sudo -n` で実行します。sudo 権限がない場合は失敗します。
 - 既存 crontab / cron file 本文は返しません。
 - `ssh_run_allowed_command` 経由では実行できません。
 
-### `ssh_cron_rollback`
+### `ssh_cron_remove`
 
 目的:
 
-`ssh_cron_write` が作成した最新 backup から cron 変更を rollback します。
+Kelpie が管理する cron 1件を削除し、rollback 用 backup を作成します。
 
 入力引数:
 
 - `profileName`: SSH プロファイル名。
 - `targetType`: `user` または `system`。
 - `runUser`: cron 実行 user。
-- `confirmation`: `cron_rollback:<targetType>:<runUser>`。
+- `confirmation`: 下記の確認文字列。
+- `jobName`: 同じ対象・同じ user の cron を区別するジョブ名。`a-z`、`0-9`、`_`、`-` で32文字まで。初期値は `default` で、ジョブ名に対応する前に書いた cron も `default` として扱います。
 
 確認文字列:
 
-- `cron_rollback:<targetType>:<runUser>`
+- `jobName` が `default` の場合: `cron_remove:<targetType>:<runUser>`
+- それ以外の場合: `cron_remove:<targetType>:<runUser>:<jobName>`
 
 戻り値:
 
 - `SshToolResult`
-- stdout に `targetType`, `target`, `runUser`, `backupExists`, `restored`, `standardErrorSummary` を含みます。
+- stdout に `targetType`, `target`, `runUser`, `jobName`, `entryExists`, `changed`, `backupPath`, `rollbackConfirmation`, `standardErrorSummary` を含みます。
+- 対象の cron がない場合は `entryExists=false`、`changed=false`、`ExitCode` 2 を返します。
 
 安全上の注意:
 
+- 指定した cron だけを削除します。元に戻すには、同じ `jobName` で `ssh_cron_rollback` を実行します。
+- 一時的に止める場合は、削除してから後で rollback します。
+- `sudo -n` で実行します。sudo 権限がない場合は失敗します。
+- backup 本文や cron 本文は返しません。
+- `ssh_run_allowed_command` 経由では実行できません。
+
+### `ssh_cron_rollback`
+
+目的:
+
+指定した cron 1件を、最後に書き込みまたは削除をする前の状態へ戻します。
+
+入力引数:
+
+- `profileName`: SSH プロファイル名。
+- `targetType`: `user` または `system`。
+- `runUser`: cron 実行 user。
+- `confirmation`: 下記の確認文字列。
+- `jobName`: 同じ対象・同じ user の cron を区別するジョブ名。`a-z`、`0-9`、`_`、`-` で32文字まで。初期値は `default` で、ジョブ名に対応する前に書いた cron も `default` として扱います。
+
+確認文字列:
+
+- `jobName` が `default` の場合: `cron_rollback:<targetType>:<runUser>`
+- それ以外の場合: `cron_rollback:<targetType>:<runUser>:<jobName>`
+
+戻り値:
+
+- `SshToolResult`
+- stdout に `targetType`, `target`, `runUser`, `jobName`, `backupExists`, `restored`, `standardErrorSummary` を含みます。
+
+安全上の注意:
+
+- 指定した cron だけを戻します。最後の書き込みで追加した cron の場合は削除します。その後に変更したほかの行は残ります。
+- 戻せるのは cron ごとに直前の1回分です。
 - `sudo -n` で実行します。sudo 権限がない場合は失敗します。
 - backup 本文や cron 本文は返しません。
 - `ssh_run_allowed_command` 経由では実行できません。
