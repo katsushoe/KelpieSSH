@@ -81,6 +81,7 @@ public sealed partial class KelpieTools
             CreateSshToolCapability("ssh_cron_validate", "cron_validate", commands),
             CreateSshToolCapability("ssh_cron_check_write", "cron_check_write", commands),
             CreateSshToolCapability("ssh_cron_write", "cron_write", commands),
+            CreateSshToolCapability("ssh_cron_remove", "cron_remove", commands),
             CreateSshToolCapability("ssh_cron_rollback", "cron_rollback", commands),
             CreateSshToolCapability("ssh_cert_inspect", "cert_inspect", commands),
             CreateSshToolCapability("ssh_cert_expiry_check", "cert_expiry_check", commands),

@@ -31,9 +31,11 @@ public sealed class AllowedCommandProviderTests
             "get_routes",
             "get_dns_config",
             "cron_list",
+            "cron_list_user",
             "cron_validate",
             "cron_check_write",
             "cron_write",
+            "cron_remove",
             "cron_rollback",
             "cert_inspect",
             "cert_expiry_check",
@@ -72,9 +74,9 @@ public sealed class AllowedCommandProviderTests
             "audit_export",
             "tail_log",
         ]);
-        commands.Where(command => command.Name is not ("cron_write" or "cron_rollback" or "user_apply_group_change" or "user_rollback_group_change" or "user_apply_permission_change" or "user_rollback_permission_change" or "firewall_apply_rule" or "backup_run"))
+        commands.Where(command => command.Name is not ("cron_write" or "cron_remove" or "cron_rollback" or "user_apply_group_change" or "user_rollback_group_change" or "user_apply_permission_change" or "user_rollback_permission_change" or "firewall_apply_rule" or "backup_run"))
             .Should().OnlyContain(command => command.RiskLevel == SshCommandRiskLevel.ReadOnly);
-        commands.Where(command => command.Name is "cron_write" or "cron_rollback" or "user_apply_group_change" or "user_rollback_group_change" or "user_apply_permission_change" or "user_rollback_permission_change" or "firewall_apply_rule" or "backup_run")
+        commands.Where(command => command.Name is "cron_write" or "cron_remove" or "cron_rollback" or "user_apply_group_change" or "user_rollback_group_change" or "user_apply_permission_change" or "user_rollback_permission_change" or "firewall_apply_rule" or "backup_run")
             .Should().OnlyContain(command => command.RiskLevel == SshCommandRiskLevel.ConfirmRequired);
     }
 
@@ -1012,18 +1014,19 @@ public sealed class AllowedCommandProviderTests
         {
             ["targetType"] = "user",
             ["runUser"] = "deploy",
+            ["jobName"] = "default",
             ["cronExpression"] = "*/5 * * * *",
             ["command"] = "/usr/local/bin/job --once",
             ["logPath"] = "/var/log/kelpie/job.log",
         });
 
         commandText.Should().StartWith("sh -c");
-        commandText.Should().Contain("sh -s -- 'user' 'deploy' '*/5 * * * *' '/usr/local/bin/job --once' '/var/log/kelpie/job.log'");
+        commandText.Should().Contain("sh -s -- 'user' 'deploy' 'default' '*/5 * * * *' '/usr/local/bin/job --once' '/var/log/kelpie/job.log'");
         commandText.Should().NotContain("python3");
 
         var script = DecodeEmbeddedShellScript(commandText);
         script.Should().Contain("getent passwd \"$run_user\"");
-        script.Should().Contain("printf 'confirmation=cron_write:%s:%s");
+        script.Should().Contain("printf 'confirmation=cron_write:%s");
         script.Should().Contain("printf 'rollbackSupported=true");
     }
 
@@ -1038,17 +1041,18 @@ public sealed class AllowedCommandProviderTests
         {
             ["targetType"] = "user",
             ["runUser"] = "deploy",
+            ["jobName"] = "default",
             ["cronExpression"] = "*/5 * * * *",
             ["command"] = "/usr/local/bin/job --once",
             ["logPath"] = "/var/log/kelpie/job.log",
         });
 
         commandText.Should().StartWith("sudo -n sh -c");
-        commandText.Should().Contain("'user' 'deploy' '*/5 * * * *' '/usr/local/bin/job --once' '/var/log/kelpie/job.log'");
+        commandText.Should().Contain("'user' 'deploy' 'default' '*/5 * * * *' '/usr/local/bin/job --once' '/var/log/kelpie/job.log'");
         commandText.Should().NotContain("python3");
         var script = DecodeEmbeddedShellScript(commandText);
         script.Should().Contain("crontab -u \"$run_user\"");
-        script.Should().Contain("rollbackConfirmation=cron_rollback:%s:%s");
+        script.Should().Contain("rollbackConfirmation=cron_rollback:%s");
         command.RiskLevel.Should().Be(SshCommandRiskLevel.ConfirmRequired);
     }
 
@@ -1063,13 +1067,14 @@ public sealed class AllowedCommandProviderTests
         {
             ["targetType"] = "user",
             ["runUser"] = "deploy",
+            ["jobName"] = "default",
         });
 
         commandText.Should().StartWith("sudo -n sh -c");
-        commandText.Should().Contain("'user' 'deploy'");
+        commandText.Should().Contain("'user' 'deploy' 'default'");
         commandText.Should().NotContain("python3");
         var script = DecodeEmbeddedShellScript(commandText);
-        script.Should().Contain("backupExists=false");
+        script.Should().Contain("backupExists=%s");
         script.Should().Contain("crontab -u \"$run_user\"");
         command.RiskLevel.Should().Be(SshCommandRiskLevel.ConfirmRequired);
     }

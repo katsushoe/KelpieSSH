@@ -15,6 +15,7 @@ namespace KelpieMCPServer;
 public sealed partial class KelpieTools
 {
     private const string AuditJournalSource = "journal";
+    private const string DefaultCronJobName = "default";
 
     /// <summary>
     /// Returns a small response that can be used to verify the MCP server is reachable.
@@ -688,26 +689,34 @@ public sealed partial class KelpieTools
     /// <param name="profileCatalog">The SSH profile catalog.</param>
     /// <param name="profileName">The SSH profile name.</param>
     /// <param name="limit">The maximum number of cron entries to return.</param>
+    /// <param name="runUser">Reads only this user's crontab through sudo when specified.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The SSH command result.</returns>
     [McpServerTool(Name = "ssh_cron_list")]
-    [Description("Lists system and current-user cron entries with a bounded result limit.")]
+    [Description("Lists system and current-user cron entries with a bounded result limit. Set runUser to list only that user's crontab, which requires sudo. Managed entries end with # kelpie-managed:<target>:<user>[:<job>].")]
     public static async Task<SshToolResult> ListSshCronAsync(
         SshCommandService sshCommandService,
         ISshConnectionProfileCatalog profileCatalog,
         string profileName,
         string limit = "100",
+        string? runUser = null,
         CancellationToken cancellationToken = default)
     {
-        KpLog.Info($"MCP SSH tool called: ssh_cron_list limit={limit}, profile={profileName}");
+        KpLog.Info($"MCP SSH tool called: ssh_cron_list limit={limit}, runUser={runUser}, profile={profileName}");
+        var arguments = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["limit"] = limit,
+        };
+        if (!string.IsNullOrEmpty(runUser))
+        {
+            arguments["runUser"] = runUser;
+        }
+
         return await ExecuteSshCommandAsync(
             sshCommandService,
             profileCatalog,
-            "cron_list",
-            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["limit"] = limit,
-            },
+            arguments.ContainsKey("runUser") ? "cron_list_user" : "cron_list",
+            arguments,
             profileName,
             cancellationToken);
     }
@@ -1255,10 +1264,11 @@ public sealed partial class KelpieTools
     /// <param name="cronExpression">The five-field cron expression.</param>
     /// <param name="command">The command text to validate.</param>
     /// <param name="logPath">The /var/log path for command output.</param>
+    /// <param name="jobName">The job name that separates entries of the same target and user.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The SSH command result.</returns>
     [McpServerTool(Name = "ssh_cron_check_write")]
-    [Description("Checks cron write inputs, target, confirmation token, and rollback support without changing cron files.")]
+    [Description("Checks cron write inputs, target, confirmation token, and rollback support without changing cron files. entryExists tells whether the write would replace an entry.")]
     public static async Task<SshToolResult> CheckSshCronWriteAsync(
         SshCommandService sshCommandService,
         ISshConnectionProfileCatalog profileCatalog,
@@ -1268,9 +1278,10 @@ public sealed partial class KelpieTools
         string cronExpression,
         string command,
         string logPath,
+        string jobName = DefaultCronJobName,
         CancellationToken cancellationToken = default)
     {
-        KpLog.Info($"MCP SSH tool called: ssh_cron_check_write targetType={targetType}, runUser={runUser}, profile={profileName}");
+        KpLog.Info($"MCP SSH tool called: ssh_cron_check_write targetType={targetType}, runUser={runUser}, jobName={jobName}, profile={profileName}");
         return await ExecuteSshCommandAsync(
             sshCommandService,
             profileCatalog,
@@ -1279,6 +1290,7 @@ public sealed partial class KelpieTools
             {
                 ["targetType"] = targetType,
                 ["runUser"] = runUser,
+                ["jobName"] = jobName,
                 ["cronExpression"] = cronExpression,
                 ["command"] = command,
                 ["logPath"] = logPath,
@@ -1298,11 +1310,12 @@ public sealed partial class KelpieTools
     /// <param name="cronExpression">The five-field cron expression.</param>
     /// <param name="command">The command text to write.</param>
     /// <param name="logPath">The /var/log path for command output.</param>
-    /// <param name="confirmation">The required confirmation token: cron_write:&lt;targetType&gt;:&lt;runUser&gt;.</param>
+    /// <param name="confirmation">The required confirmation token: cron_write:&lt;targetType&gt;:&lt;runUser&gt;[:&lt;jobName&gt;]; the default job omits the last part.</param>
+    /// <param name="jobName">The job name that separates entries of the same target and user.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The SSH command result.</returns>
     [McpServerTool(Name = "ssh_cron_write")]
-    [Description("Writes one managed cron entry after explicit confirmation and creates a rollback backup.")]
+    [Description("Writes one managed cron entry after explicit confirmation and creates a rollback backup. jobName keeps several entries per target and user; reusing a name replaces that entry only.")]
     public static async Task<SshToolResult> WriteSshCronAsync(
         SshCommandService sshCommandService,
         ISshConnectionProfileCatalog profileCatalog,
@@ -1313,10 +1326,11 @@ public sealed partial class KelpieTools
         string command,
         string logPath,
         string confirmation,
+        string jobName = DefaultCronJobName,
         CancellationToken cancellationToken = default)
     {
-        KpLog.Info($"MCP SSH tool called: ssh_cron_write targetType={targetType}, runUser={runUser}, profile={profileName}");
-        if (!TryGetConfirmationError("cron_write", targetType + ":" + runUser, confirmation, out var confirmationError))
+        KpLog.Info($"MCP SSH tool called: ssh_cron_write targetType={targetType}, runUser={runUser}, jobName={jobName}, profile={profileName}");
+        if (!TryGetConfirmationError("cron_write", CreateCronConfirmationTarget(targetType, runUser, jobName), confirmation, out var confirmationError))
         {
             return CreateRejectedSshToolResult(profileName, "cron_write", confirmationError);
         }
@@ -1329,6 +1343,7 @@ public sealed partial class KelpieTools
             {
                 ["targetType"] = targetType,
                 ["runUser"] = runUser,
+                ["jobName"] = jobName,
                 ["cronExpression"] = cronExpression,
                 ["command"] = command,
                 ["logPath"] = logPath,
@@ -1338,18 +1353,63 @@ public sealed partial class KelpieTools
     }
 
     /// <summary>
-    /// Restores the latest managed cron backup after explicit confirmation.
+    /// Removes one managed cron entry after explicit confirmation.
     /// </summary>
     /// <param name="sshCommandService">The SSH command service.</param>
     /// <param name="profileCatalog">The SSH profile catalog.</param>
     /// <param name="profileName">The SSH profile name.</param>
     /// <param name="targetType">The cron target type: user or system.</param>
     /// <param name="runUser">The user associated with the managed cron entry.</param>
-    /// <param name="confirmation">The required confirmation token: cron_rollback:&lt;targetType&gt;:&lt;runUser&gt;.</param>
+    /// <param name="confirmation">The required confirmation token: cron_remove:&lt;targetType&gt;:&lt;runUser&gt;[:&lt;jobName&gt;]; the default job omits the last part.</param>
+    /// <param name="jobName">The job name that separates entries of the same target and user.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The SSH command result.</returns>
+    [McpServerTool(Name = "ssh_cron_remove")]
+    [Description("Removes one Kelpie-managed cron entry after explicit confirmation and creates a rollback backup. Other entries are not changed.")]
+    public static async Task<SshToolResult> RemoveSshCronAsync(
+        SshCommandService sshCommandService,
+        ISshConnectionProfileCatalog profileCatalog,
+        string profileName,
+        string targetType,
+        string runUser,
+        string confirmation,
+        string jobName = DefaultCronJobName,
+        CancellationToken cancellationToken = default)
+    {
+        KpLog.Info($"MCP SSH tool called: ssh_cron_remove targetType={targetType}, runUser={runUser}, jobName={jobName}, profile={profileName}");
+        if (!TryGetConfirmationError("cron_remove", CreateCronConfirmationTarget(targetType, runUser, jobName), confirmation, out var confirmationError))
+        {
+            return CreateRejectedSshToolResult(profileName, "cron_remove", confirmationError);
+        }
+
+        return await ExecuteSshCommandAsync(
+            sshCommandService,
+            profileCatalog,
+            "cron_remove",
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["targetType"] = targetType,
+                ["runUser"] = runUser,
+                ["jobName"] = jobName,
+            },
+            profileName,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Restores one managed cron entry to its state before the latest write or removal after explicit confirmation.
+    /// </summary>
+    /// <param name="sshCommandService">The SSH command service.</param>
+    /// <param name="profileCatalog">The SSH profile catalog.</param>
+    /// <param name="profileName">The SSH profile name.</param>
+    /// <param name="targetType">The cron target type: user or system.</param>
+    /// <param name="runUser">The user associated with the managed cron entry.</param>
+    /// <param name="confirmation">The required confirmation token: cron_rollback:&lt;targetType&gt;:&lt;runUser&gt;[:&lt;jobName&gt;]; the default job omits the last part.</param>
+    /// <param name="jobName">The job name that separates entries of the same target and user.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The SSH command result.</returns>
     [McpServerTool(Name = "ssh_cron_rollback")]
-    [Description("Restores the latest Kelpie-managed cron backup after explicit confirmation.")]
+    [Description("Restores one managed cron entry to its state before its latest write or removal, after explicit confirmation. Other entries are not changed.")]
     public static async Task<SshToolResult> RollbackSshCronAsync(
         SshCommandService sshCommandService,
         ISshConnectionProfileCatalog profileCatalog,
@@ -1357,10 +1417,11 @@ public sealed partial class KelpieTools
         string targetType,
         string runUser,
         string confirmation,
+        string jobName = DefaultCronJobName,
         CancellationToken cancellationToken = default)
     {
-        KpLog.Info($"MCP SSH tool called: ssh_cron_rollback targetType={targetType}, runUser={runUser}, profile={profileName}");
-        if (!TryGetConfirmationError("cron_rollback", targetType + ":" + runUser, confirmation, out var confirmationError))
+        KpLog.Info($"MCP SSH tool called: ssh_cron_rollback targetType={targetType}, runUser={runUser}, jobName={jobName}, profile={profileName}");
+        if (!TryGetConfirmationError("cron_rollback", CreateCronConfirmationTarget(targetType, runUser, jobName), confirmation, out var confirmationError))
         {
             return CreateRejectedSshToolResult(profileName, "cron_rollback", confirmationError);
         }
@@ -1373,6 +1434,7 @@ public sealed partial class KelpieTools
             {
                 ["targetType"] = targetType,
                 ["runUser"] = runUser,
+                ["jobName"] = jobName,
             },
             profileName,
             cancellationToken);
@@ -2683,6 +2745,13 @@ public sealed partial class KelpieTools
             },
             profileName,
             cancellationToken);
+    }
+
+    private static string CreateCronConfirmationTarget(string targetType, string runUser, string jobName)
+    {
+        return string.Equals(jobName, DefaultCronJobName, StringComparison.Ordinal)
+            ? $"{targetType}:{runUser}"
+            : $"{targetType}:{runUser}:{jobName}";
     }
 
     private static bool TryGetConfirmationError(
