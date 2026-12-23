@@ -49,7 +49,7 @@ else
         [ -f "$path" ] || continue
         while IFS= read -r line || [ -n "$line" ]; do
             print_entry "$path" "$line"
-            [ "$count" -ge "$limit" ] && exit 0
+            [ "$count" -lt "$limit" ] || exit 0
         done < "$path"
     done
 fi
@@ -60,7 +60,7 @@ if command -v crontab >/dev/null 2>&1; then
     if [ "$crontab_code" -eq 0 ]; then
         printf '%s\n' "$crontab_output" | while IFS= read -r line || [ -n "$line" ]; do
             print_entry "$label" "$line"
-            [ "$count" -ge "$limit" ] && exit 0
+            [ "$count" -lt "$limit" ] || exit 0
         done
     else
         case "$crontab_output" in
