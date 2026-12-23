@@ -52,6 +52,7 @@ internal static class Program
                 return;
             }
 
+            environment.MigrateLogon();
             using var tray = new TrayContext(environment, settingsSignal, args.Contains("--settings"),
                 args.Contains("--skip-update"), args.Contains("--skip-server"));
             Application.Run(tray);

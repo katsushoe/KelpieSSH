@@ -224,10 +224,27 @@ mv() { if [ -f "$root/deny-mv" ]; then printf 'permission denied\n' >&2; return 
         SetCrontab("deploy", "# comment", "0 2 * * * /opt/theirs");
         File.WriteAllText(SystemPath, "0 3 * * * root /opt/system\n");
 
-        Run(CronCommandScripts.List, "100").Output.Should()
-            .Contain("/opt/mine").And.Contain("/opt/system").And.NotContain("/opt/theirs");
-        Run(CronCommandScripts.List, "100", "deploy").Output.Should().Be("user-crontab(deploy):0 2 * * * /opt/theirs\n");
+        var own = Run(CronCommandScripts.List, "100");
+        own.ExitCode.Should().Be(0);
+        own.Output.Should().Contain("/opt/mine").And.Contain("/opt/system").And.NotContain("/opt/theirs");
+        Run(CronCommandScripts.List, "100", "deploy").Should().Be((0, "user-crontab(deploy):0 2 * * * /opt/theirs\n"));
         Run(CronCommandScripts.List, "100", "nobody").Should().Be((0, string.Empty));
+    }
+
+    [ShellTheory]
+    [InlineData("1", 1)]
+    [InlineData("2", 2)]
+    [InlineData("3", 3)]
+    [InlineData("4", 3)]
+    public void List_WhetherOrNotTheLimitIsReached_Succeeds(string limit, int expectedLines)
+    {
+        File.WriteAllText(SystemPath, "0 3 * * * root /opt/system\n");
+        SetCrontab("me", "0 1 * * * /opt/one", "0 2 * * * /opt/two", "# last line is a comment");
+
+        var result = Run(CronCommandScripts.List, limit);
+
+        result.ExitCode.Should().Be(0);
+        result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Should().HaveCount(expectedLines);
     }
 
     [ShellFact]

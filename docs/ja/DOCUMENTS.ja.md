@@ -124,5 +124,5 @@ Git管理する公開文書を追加・削除・改名・移動した場合は�
 
 ## MCP管理用トレイ
 
-- [トレイ・設定・自動更新](MCP_MANAGEMENT.ja.md)、[設計判断](ADR-0016-MCP-TRAY-UPDATE.ja.md)、ユーザープロセス専用化の[設計判断](ADR-0017-MCP-USER-PROCESS.ja.md)。英語版は[操作仕様](../MCP_MANAGEMENT.md)と[設計判断](../adr/ADR-0016-MCP-TRAY-UPDATE.md)、[ADR-0017](../adr/ADR-0017-MCP-USER-PROCESS.md)を参照してください。
+- [トレイ・設定・自動更新](MCP_MANAGEMENT.ja.md)、[設計判断](ADR-0016-MCP-TRAY-UPDATE.ja.md)、ユーザープロセス専用化の[設計判断](ADR-0017-MCP-USER-PROCESS.ja.md)、タスク スケジューラによるログオン時起動の[設計判断](ADR-0020-TRAY-LOGON-TASK.ja.md)。英語版は[操作仕様](../MCP_MANAGEMENT.md)と[設計判断](../adr/ADR-0016-MCP-TRAY-UPDATE.md)、[ADR-0017](../adr/ADR-0017-MCP-USER-PROCESS.md)、[ADR-0020](../adr/ADR-0020-TRAY-LOGON-TASK.md)を参照してください。
 - 特権の扱い: ターミナル用アカウントの分離の[設計判断](ADR-0018-TERMINAL-ACCOUNT-SEPARATION.ja.md)、プロファイルで宣言する保守操作の[設計判断](ADR-0019-PROFILE-DECLARED-MAINTENANCE.ja.md)。英語版は[ADR-0018](../adr/ADR-0018-TERMINAL-ACCOUNT-SEPARATION.md)、[ADR-0019](../adr/ADR-0019-PROFILE-DECLARED-MAINTENANCE.md)を参照してください。

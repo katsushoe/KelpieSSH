@@ -6,7 +6,7 @@
 KelpieMCPServerは、サインイン中のユーザーのプロセスと、Windowsサービス`KelpieMCPServer`（LocalSystem）のどちらでも動作していました。サービス名は全導入先で共通のため、どの導入先の`kelpiemcp start`も同じサービスを開始しようとし、標準ユーザーでは拒否されました（終了コード5）。また、MCP信頼ストアの鍵をサービスが所有していたためユーザーが読み取れず、更新処理は管理者権限のプロセスからサーバーを再起動していました。
 
 ## 採用判断
-KelpieMCPServerは、管理トレイまたは`kelpiemcp start`が起動する、サインイン中のユーザーのプロセスとしてだけ実行します。ログオン時の起動は、トレイのユーザー単位のログオン登録で行います。
+KelpieMCPServerは、管理トレイまたは`kelpiemcp start`が起動する、サインイン中のユーザーのプロセスとしてだけ実行します。ログオン時の起動は、トレイのユーザー単位のログオン登録で行います（[ADR-0020](ADR-0020-TRAY-LOGON-TASK.ja.md)）。
 
 - `kelpiemcp start`はWindowsサービスを開始しません。旧サービス`KelpieMCPServer`が登録されている場合は注意を表示し、ユーザープロセスを起動します。
 - `kelpiemcp service register`は拒否します。`kelpiemcp service status`は残し、`kelpiemcp service unregister`は旧サービスを停止・削除したうえで、MCP信頼ストアの鍵を現在のユーザーへ引き継ぎます。サーバーを動かすユーザーの管理者ターミナルから1回実行します。

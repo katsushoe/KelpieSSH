@@ -112,7 +112,7 @@ internal sealed class TrayContext : ApplicationContext
 
     private void ToggleLogon()
     {
-        // Same persistence as the settings window: the Run entry and tray.json change together or not at all.
+        // Same persistence as the settings window: the logon task and tray.json change together or not at all.
         var wasRegistered = environment.IsLogonRegistered();
         try
         {

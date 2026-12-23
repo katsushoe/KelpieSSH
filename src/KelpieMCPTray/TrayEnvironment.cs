@@ -1,13 +1,12 @@
 ﻿using System.Diagnostics;
-using System.Security.Cryptography;
-using System.Text;
-using Microsoft.Win32;
+using System.Security.Principal;
 using KelpieSSH.Application.Management;
 
 namespace KelpieMCPTray;
 
 internal sealed class TrayEnvironment
 {
+    private readonly TrayLogonRegistration logon;
     internal string InstallRoot { get; }
     internal string Identity { get; }
     internal string UserDirectory { get; }
@@ -23,27 +22,18 @@ internal sealed class TrayEnvironment
         Identity = ManagementPaths.Identity(InstallRoot);
         UserDirectory = ManagementPaths.UserDirectory(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), InstallRoot);
         Directory.CreateDirectory(UserDirectory);
+        using var user = WindowsIdentity.GetCurrent();
+        var task = new TrayLogonTask(InstallRoot, user.User!.Value);
+        logon = new TrayLogonRegistration(task, new TaskSchedulerLogonStore(task), new RunKeyLogonStore("KelpieMCPTray-" + Identity), Log);
     }
 
-    internal string LogonValue => "\"" + TrayExecutable + "\" --install-root \"" + InstallRoot + "\"";
-    private string LogonName => "KelpieMCPTray-" + Identity;
-    internal bool IsLogonRegistered()
+    internal bool IsLogonRegistered() => logon.IsRegistered();
+    internal void SetLogon(bool enabled) => logon.Set(enabled);
+    /// <summary>Moves a Run key registration of an earlier version to Task Scheduler; a failure keeps the old one.</summary>
+    internal void MigrateLogon()
     {
-        using var key = Registry.CurrentUser.OpenSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-        return string.Equals(key?.GetValue(LogonName) as string, LogonValue, StringComparison.Ordinal);
-    }
-    internal void SetLogon(bool enabled)
-    {
-        using var key = Registry.CurrentUser.CreateSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Run", writable: true);
-        if (enabled) key.SetValue(LogonName, LogonValue, RegistryValueKind.String);
-        else
-        {
-            var current = key.GetValue(LogonName) as string;
-            if (current is null) { Log("Logon registration not present."); return; }
-            if (!string.Equals(current, LogonValue, StringComparison.Ordinal)) { Log("Logon registration kept: value differs from this installation. Expected=" + LogonValue + " Actual=" + current); return; }
-            key.DeleteValue(LogonName, throwOnMissingValue: false);
-            Log("Logon registration removed.");
-        }
+        try { logon.MigrateLegacy(); }
+        catch (Exception e) { Log("Logon registration not moved to Task Scheduler: " + e.GetType().Name + ": " + e.Message); }
     }
 
     internal Version BundleVersion()
