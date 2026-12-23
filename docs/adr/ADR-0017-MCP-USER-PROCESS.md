@@ -8,7 +8,7 @@ KelpieMCPServer could run either as a process of the signed-in user or as the Wi
 
 ## Decision
 
-KelpieMCPServer runs only as a process of the signed-in user, started by the management tray or `kelpiemcp start`. Startup at logon is provided by the tray's per-user logon registration.
+KelpieMCPServer runs only as a process of the signed-in user, started by the management tray or `kelpiemcp start`. Startup at logon is provided by the tray's per-user logon registration ([ADR-0020](ADR-0020-TRAY-LOGON-TASK.md)).
 
 - `kelpiemcp start` never starts a Windows Service. When a legacy `KelpieMCPServer` service is registered, it prints a notice and starts the user process.
 - `kelpiemcp service register` is rejected. `kelpiemcp service status` remains, and `kelpiemcp service unregister` stops and removes a legacy service, then hands the MCP trust store key over to the current user. Run it once from an administrator terminal of the user who runs the server.

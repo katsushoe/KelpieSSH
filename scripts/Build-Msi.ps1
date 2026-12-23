@@ -251,8 +251,9 @@ $wxsLines += @(
 )
 
 $trayFileId = New-WixId "FileBin" "bin/KelpieMCPTray.exe"
-# Logon autostart (same idea as the Moyai/Kotodama installers): AUTOSTART=1 registers this installation's tray in the
-# user's Run key, AUTOSTART=0 removes it, and an unset AUTOSTART on upgrade keeps the current state. A fresh install
+# Logon autostart (same idea as the Moyai/Kotodama installers): AUTOSTART=1 registers this installation's tray as
+# the user's logon task, AUTOSTART=0 removes it, and an unset AUTOSTART on upgrade keeps the current state (the tray moves
+# a Run key entry of an earlier version to the task when it next starts). A fresh install
 # defaults to 1; the dialog below lets an interactive installation turn it off. Silent installs pass AUTOSTART=0|1.
 $removeTrayAction = @(
     "    <Property Id=`"AUTOSTART`" Secure=`"yes`" />",
